@@ -1,0 +1,9 @@
+node_modules/
+dist/
+coverage/
+.vercel/
+.worktrees/
+*.local
+.env
+.env.*
+!.env.example
