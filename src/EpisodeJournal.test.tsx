@@ -4,18 +4,20 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import App from './App';
 import type { CanonAuth } from './auth';
 import { EpisodeCreateConflict, matchesInitialSave, type Episode, type EpisodeStore, type Season } from './episodes';
+import type { Photo, PhotoStore } from './photos';
 import { createLocationStore } from './location';
 
 const button = (name: string) => screen.getByRole('button', { name });
 const change = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label, { exact: true }), { target: { value } });
 const value = (label: string) => (screen.getByLabelText(label, { exact: true }) as HTMLInputElement).value;
-function setup(hash = '#/', initial: Episode[] = [], initialSeasons: Season[] = [{ id: 's', name: 'Small Hours', created_at: '2026-01-01T00:00:00Z' }], current: string | null = null) {
+function setup(hash = '#/', initial: Episode[] = [], initialSeasons: Season[] = [{ id: 's', name: 'Small Hours', created_at: '2026-01-01T00:00:00Z' }], current: string | null = null, photos?: PhotoStore) {
   window.history.replaceState(null, '', `/${hash}`);
   let notify!: (identity: string | null) => void;
   let rows = [...initial];
   let sequence = 0;
   let seasons = [...initialSeasons];
   const store: EpisodeStore = {
+    photos,
     load: vi.fn(async () => ({ episodes: [...rows], seasons: [...seasons], currentSeasonId: current })),
     setCurrentSeason: vi.fn(async (id) => { current = id; return id; }),
     createSeason: vi.fn(async (name) => { const season = { id: 'added', name, created_at: '2026-03-01T00:00:00Z' }; seasons.push(season); return season; }),
@@ -31,7 +33,7 @@ function setup(hash = '#/', initial: Episode[] = [], initialSeasons: Season[] = 
       }
       if (base.version !== null && (!existing || existing.version !== base.version || existing.trashed_at)) return null;
       if (fields.season_id && !seasons.some(({ id }) => id === fields.season_id)) throw { code: '23503' };
-      const next = { ...fields, created_at: existing?.created_at ?? original.created_at, id: base.id, version: base.version === null ? base.id : String(++sequence), trashed_at: null };
+      const next = { ...existing, ...fields, created_at: existing?.created_at ?? original.created_at, id: base.id, version: base.version === null ? base.id : String(++sequence), trashed_at: null };
       rows = [...rows.filter((row) => row.id !== next.id), next];
       return next;
     }),
@@ -758,4 +760,137 @@ it('shows no invented score for all-unrated or empty seasons', async () => {
   expect(screen.getByText('No episodes yet.')).toBeTruthy();
   expect(screen.queryByText(/\d+\.\d+\s+Average/)).toBeNull();
   expect(screen.queryByRole('group', { name: 'Episode ratings chart' })).toBeNull();
+});
+
+
+it('keeps saved text and successful photos after a partial upload, then retries just the failed file', async () => {
+  const bitmap = vi.fn(async () => ({ width: 6, height: 4, close() {} }));
+  vi.stubGlobal('createImageBitmap', bitmap);
+  const context = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage() {} } as unknown as CanvasRenderingContext2D);
+  const encode = vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((cb) => cb(new Blob(['webp'], { type: 'image/webp' })));
+  let gallery: Photo[] = [];
+  let seq = 0;
+  let failPath = '';
+  const objects = new Set<string>();
+  const photoStore: PhotoStore = {
+    download: vi.fn(async () => { throw new Error('no preview in this fixture'); }),
+    remove: vi.fn(),
+    upload: vi.fn(async (path) => {
+      if (gallery.length === 2 && path.endsWith('thumbnail.webp') && !failPath) { failPath = path; throw new Error('offline'); }
+      objects.add(path);
+    }),
+    change: vi.fn(async (row, op) => {
+      if (op.operation === 'reserve') gallery = [...gallery, { id: op.photo, position: gallery.length + 1, state: 'pending', is_cover: false,
+        display_path: `${op.photo}/display.webp`, thumbnail_path: `${op.photo}/thumbnail.webp` }];
+      if (op.operation === 'publish') {
+        const p = gallery.find(({ id }) => id === op.photo)!;
+        if (!objects.has(p.display_path) || !objects.has(p.thumbnail_path)) throw new Error('missing variant');
+        gallery = gallery.map((entry) => entry === p ? { ...entry, state: 'ready' } : entry);
+      }
+      return { photos: gallery, version: `${row.id}-${++seq}`, photo_purge_started: false };
+    }),
+  };
+  try {
+    const app = setup('#/new', [], [], null, photoStore);
+    await screen.findByLabelText('Title');
+    change('Title', 'Persistent text');
+    fireEvent.change(screen.getByLabelText('Add photos'), { target: { files: [new File(['one'], 'one.jpg'), new File(['two'], 'two.jpg')] } });
+    fireEvent.click(button('Save'));
+    await screen.findByText('two.jpg — Upload failed');
+    expect(screen.getByText('Photo 1 · Cover')).toBeTruthy();
+    expect(screen.queryByText(/one.jpg/)).toBeNull();
+    expect(value('Title')).toBe('Persistent text');
+    expect(app.store.save).toHaveBeenCalledOnce();
+    expect(localStorage.length).toBe(0);
+    fireEvent.click(button('Retry upload 1: two.jpg'));
+    await screen.findByText('Photo uploaded.');
+    expect(screen.getByText('Photo 2')).toBeTruthy();
+    expect(photoStore.upload).toHaveBeenCalledTimes(5);
+    expect(photoStore.upload).toHaveBeenLastCalledWith(failPath, expect.any(Blob));
+    expect(app.store.save).toHaveBeenCalledOnce();
+  } finally { context.mockRestore(); encode.mockRestore(); vi.unstubAllGlobals(); }
+});
+
+it.each(['hash navigation', 'pagehide', 'session loss'] as const)('does not report a full save or start uploads after %s interrupts the text save', async (exit) => {
+  const photoStore: PhotoStore = { download: vi.fn(), upload: vi.fn(), remove: vi.fn(), change: vi.fn() };
+  const app = setup('#/new', [], [], null, photoStore);
+  let finish!: () => void;
+  vi.mocked(app.store.save).mockImplementationOnce((fields) => new Promise((resolve) => {
+    finish = () => resolve({ ...original, ...fields });
+  }));
+  await screen.findByLabelText('Title');
+  change('Title', 'Save with photos');
+  fireEvent.change(screen.getByLabelText('Add photos'), { target: { files: [new File(['one'], 'one.jpg')] } });
+  fireEvent.click(button('Save'));
+  if (exit === 'hash navigation') {
+    await app.go('#/');
+  } else if (exit === 'pagehide') {
+    const beforeUnload = new Event('beforeunload', { cancelable: true });
+    fireEvent(window, beforeUnload);
+    expect(beforeUnload.defaultPrevented).toBe(true);
+    fireEvent(window, new Event('pagehide'));
+    fireEvent(window, new Event('pageshow'));
+  } else {
+    await app.identity(null);
+  }
+  await act(async () => finish());
+  expect(localStorage.getItem(draftKey(null))).toBeNull();
+  expect(photoStore.change).not.toHaveBeenCalled();
+  expect(photoStore.upload).not.toHaveBeenCalled();
+  expect(screen.queryByText('Saved.')).toBeNull();
+  if (exit === 'session loss') {
+    expect(screen.getByRole('heading', { name: 'Sign in' })).toBeTruthy();
+    expect(screen.queryByText(/Text saved/)).toBeNull();
+  } else {
+    expect(screen.getByText('Text saved. Photo uploads were interrupted.')).toBeTruthy();
+    expect(screen.queryByText(/one.jpg/)).toBeNull();
+  }
+});
+
+it('prevents an accidental journal link click while saving a selected photo batch but leaves sign-out enabled', async () => {
+  const photoStore: PhotoStore = { download: vi.fn(), upload: vi.fn(), remove: vi.fn(), change: vi.fn() };
+  const app = setup('#/new', [], [], null, photoStore);
+  let finish!: () => void;
+  vi.mocked(app.store.save).mockImplementationOnce(() => new Promise((resolve) => { finish = () => resolve(null); }));
+  await screen.findByLabelText('Title');
+  change('Title', 'Saving');
+  fireEvent.change(screen.getByLabelText('Add photos'), { target: { files: [new File(['one'], 'one.jpg')] } });
+  fireEvent.click(button('Save'));
+  expect(fireEvent.click(screen.getByRole('link', { name: 'Top-rated' }))).toBe(false);
+  expect(screen.getByText('Wait for the photo save to finish before navigating.')).toBeTruthy();
+  expect((button('Sign out') as HTMLButtonElement).disabled).toBe(false);
+  await act(async () => finish());
+});
+
+it('reports saved text and stops further photo operations when the hash changes during an upload', async () => {
+  vi.stubGlobal('createImageBitmap', vi.fn(async () => ({ width: 6, height: 4, close() {} })));
+  const context = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage() {} } as unknown as CanvasRenderingContext2D);
+  const encode = vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((cb) => cb(new Blob(['webp'], { type: 'image/webp' })));
+  let resolveUpload!: () => void;
+  let startedUpload!: () => void;
+  const started = new Promise<void>((resolve) => { startedUpload = resolve; });
+  const photoStore: PhotoStore = {
+    download: vi.fn(), remove: vi.fn(),
+    upload: vi.fn(() => new Promise<void>((resolve) => { resolveUpload = resolve; startedUpload(); })),
+    change: vi.fn<PhotoStore['change']>(async (_row, op) => {
+      if (op.operation !== 'reserve') throw new Error('unexpected operation');
+      return { version: 'reserved', photo_purge_started: false, photos: [
+        { id: op.photo, state: 'pending', position: 1, is_cover: false, display_path: 'display.webp', thumbnail_path: 'thumbnail.webp' },
+      ] };
+    }),
+  };
+  try {
+    const app = setup('#/new', [], [], null, photoStore);
+    await screen.findByLabelText('Title');
+    change('Title', 'Saved before the upload');
+    fireEvent.change(screen.getByLabelText('Add photos'), { target: { files: [new File(['one'], 'one.jpg')] } });
+    await act(async () => { fireEvent.click(button('Save')); await started; });
+    await app.go('#/');
+    await act(async () => resolveUpload());
+    expect(photoStore.upload).toHaveBeenCalledOnce();
+    expect(photoStore.change).toHaveBeenCalledOnce();
+    expect(screen.getByText('Text saved. Photo uploads were interrupted.')).toBeTruthy();
+    expect(screen.queryByText('Saved.')).toBeNull();
+    expect(localStorage.length).toBe(0);
+  } finally { context.mockRestore(); encode.mockRestore(); vi.unstubAllGlobals(); }
 });
