@@ -13,7 +13,7 @@ Canon borrows IMDb's information structure—season and episode navigation, thum
 - An episode belongs to at most one season. Moving or unassigning it preserves its details, rating, photos, and cover. A season must be empty before it can be deleted.
 - Episode numbers follow period start date within each season (creation order breaks ties). Undated episodes appear after dated episodes, grouped under **Undated** and ordered by creation. Backfilling or assigning a period can renumber episodes; permanent episode links stay the same.
 - **Title** is the only field required to save. Do not show an inline “Only a title is required to save” helper. **Episode Synopsis** is a separate short blurb, and **Storyline** is optional long-form plain text that preserves paragraph breaks. No separate publish step.
-- The rating is optional and, when set, is a whole number from 1 to 10.
+- The rating is optional and, when set, is a number from 1 to 10 inclusive, with up to one decimal place (for example, 7.5). Unrated is not zero.
 
 ## Browsing
 
