@@ -1,13 +1,16 @@
 import { periodKinds, type PeriodKind } from './periods';
 
-export type DraftFields = { title: string; synopsis: string; storyline: string; season: string; kind: PeriodKind; date: string; end: string };
+export type DraftFields = { title: string; synopsis: string; storyline: string; season: string; rating?: string; kind: PeriodKind; date: string; end: string };
 export type EpisodeDraft = { fields: DraftFields; version: string | null; episodeId?: string; carry?: DraftFields[] };
 export const draftKey = (scope: string, id: string | null) => `canon:draft:${JSON.stringify([scope, id])}`;
 export const purgeKey = (scope: string, id: string) => `canon:purged:${JSON.stringify([scope, id])}`;
 
 function isFields(value: unknown): value is DraftFields {
-  return !!value && typeof value === 'object' && ['title', 'synopsis', 'storyline', 'season', 'date', 'end'].every(
-    (key) => typeof (value as Record<string, unknown>)[key] === 'string') && periodKinds.includes((value as DraftFields).kind);
+  if (!value || typeof value !== 'object') return false;
+  const { kind, rating } = value as DraftFields;
+  return ['title', 'synopsis', 'storyline', 'season', 'date', 'end'].every(
+    (key) => typeof (value as Record<string, unknown>)[key] === 'string') && periodKinds.includes(kind) &&
+    (rating === undefined || typeof rating === 'string');
 }
 
 export function readEpisodeDraft(key: string): { draft: EpisodeDraft | null; raw: string | null } {

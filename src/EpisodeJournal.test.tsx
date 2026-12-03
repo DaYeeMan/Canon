@@ -1,21 +1,28 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import App from './App';
 import type { CanonAuth } from './auth';
-import { EpisodeCreateConflict, matchesInitialSave, type Episode, type EpisodeStore } from './episodes';
+import { EpisodeCreateConflict, matchesInitialSave, type Episode, type EpisodeStore, type Season } from './episodes';
 import { createLocationStore } from './location';
 
 const button = (name: string) => screen.getByRole('button', { name });
 const change = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label, { exact: true }), { target: { value } });
 const value = (label: string) => (screen.getByLabelText(label, { exact: true }) as HTMLInputElement).value;
-function setup(hash = '#/', initial: Episode[] = []) {
+function setup(hash = '#/', initial: Episode[] = [], initialSeasons: Season[] = [{ id: 's', name: 'Small Hours', created_at: '2026-01-01T00:00:00Z' }], current: string | null = null) {
   window.history.replaceState(null, '', `/${hash}`);
   let notify!: (identity: string | null) => void;
   let rows = [...initial];
   let sequence = 0;
+  let seasons = [...initialSeasons];
   const store: EpisodeStore = {
-    load: vi.fn(async () => ({ episodes: [...rows], seasons: [{ id: 's', name: 'Small Hours' }] })),
+    load: vi.fn(async () => ({ episodes: [...rows], seasons: [...seasons], currentSeasonId: current })),
+    setCurrentSeason: vi.fn(async (id) => { current = id; return id; }),
+    createSeason: vi.fn(async (name) => { const season = { id: 'added', name, created_at: '2026-03-01T00:00:00Z' }; seasons.push(season); return season; }),
+    renameSeason: vi.fn(async (id, name) => {
+      const season = { ...seasons.find((entry) => entry.id === id)!, name }; seasons = seasons.map((entry) => entry.id === id ? season : entry); return season;
+    }),
+    deleteSeason: vi.fn(async (id) => { seasons = seasons.filter((season) => season.id !== id); return true; }),
     save: vi.fn(async (fields, base) => {
       const existing = rows.find((row) => row.id === base.id);
       if (base.version === null && existing) {
@@ -23,7 +30,8 @@ function setup(hash = '#/', initial: Episode[] = []) {
         throw new EpisodeCreateConflict(existing);
       }
       if (base.version !== null && (!existing || existing.version !== base.version || existing.trashed_at)) return null;
-      const next = { ...fields, id: base.id, version: base.version === null ? base.id : String(++sequence), trashed_at: null };
+      if (fields.season_id && !seasons.some(({ id }) => id === fields.season_id)) throw { code: '23503' };
+      const next = { ...fields, created_at: existing?.created_at ?? original.created_at, id: base.id, version: base.version === null ? base.id : String(++sequence), trashed_at: null };
       rows = [...rows.filter((row) => row.id !== next.id), next];
       return next;
     }),
@@ -36,7 +44,7 @@ function setup(hash = '#/', initial: Episode[] = []) {
   };
   const auth: CanonAuth = {
     subscribe(listener) { notify = listener; listener('owner'); return () => {}; },
-    journal: (id) => id === 'owner' ? store : { ...store, load: async () => ({ episodes: [], seasons: [] }) },
+    journal: (id) => id === 'owner' ? store : { ...store, load: async () => ({ episodes: [], seasons: [], currentSeasonId: null }) },
     signIn: vi.fn(), signOut: vi.fn(), requestReset: vi.fn(), verifyRecovery: vi.fn(),
   };
   const mount = () => render(<App auth={auth} location={createLocationStore()} />);
@@ -47,7 +55,7 @@ function setup(hash = '#/', initial: Episode[] = []) {
   return { view: mount(), mount, go, store, identity: (id: string | null) => act(() => notify(id)), changeRemote: (row: Episode) => { rows = [row]; } };
 }
 const original: Episode = { id: 'first', title: 'Original', synopsis: null, storyline: null, season_id: null,
-  period_kind: 'undated', period_start: null, period_end: null, trashed_at: null, version: 'old' };
+  period_kind: 'undated', period_start: null, period_end: null, trashed_at: null, version: 'old', rating: null, created_at: '2026-01-01T00:00:00Z' };
 
 beforeEach(() => localStorage.clear());
 afterEach(cleanup);
@@ -232,7 +240,7 @@ it('persists the same client UUID when a first save is retried after reopening t
   const raw = JSON.parse(localStorage.getItem(draftKey(null))!);
   expect(raw.episodeId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
   vi.mocked(app.store.save).mockImplementationOnce(async (fields, { id }) => {
-    app.changeRemote({ ...fields, id, version: id, trashed_at: null });
+    app.changeRemote({ ...original, ...fields, id, version: id, trashed_at: null });
     throw new Error('lost acknowledgement');
   });
   fireEvent.click(button('Save'));
@@ -305,4 +313,449 @@ it('does not put a purged episode back in the active list when an older save ack
   localStorage.setItem(`canon:purged:${JSON.stringify([JSON.stringify(['', 'owner']), id])}`, '1');
   await act(async () => finish());
   expect(screen.queryByText('Purged before acknowledgement')).toBeNull();
+});
+
+const title = (name: string) => screen.findByRole('heading', { name, level: 1 });
+const archiveSeasons = [{ id: 's', name: 'Small Hours', created_at: '2026-01-01T00:00:00Z' }, { id: 't', name: 'Making Maps', created_at: '2026-02-01T00:00:00Z' }];
+const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const archiveRow: Episode = { ...original, id: uuid(1), season_id: 's', title: 'Map in the rain', rating: 7,
+  synopsis: 'A paper map.', storyline: 'First paragraph.\n\nSecond paragraph.' };
+const date = (period_start: string) => ({ period_kind: 'day' as const, period_start, period_end: period_start });
+
+it('persists only explicit current-season choices across mounts, including after backfilling and moving a rated episode', async () => {
+  const app = setup('#/', [archiveRow], archiveSeasons, 't');
+  await title('Making Maps');
+  fireEvent.click(button('Small Hours'));
+  await title('Small Hours');
+  expect(app.store.setCurrentSeason).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('link', { name: 'Manage seasons' }));
+  await title('Manage seasons');
+  fireEvent.click(button('Make current season'));
+  await screen.findByText('Current season saved.');
+  fireEvent.click(screen.getByRole('link', { name: 'Back to archive' }));
+  await title('Small Hours');
+  const link = `#/episode/${archiveRow.id}`;
+  fireEvent.click(screen.getByRole('link', { name: archiveRow.title }));
+  await title(archiveRow.title);
+  const editLink = screen.getByRole('link', { name: 'Edit episode' });
+  expect(editLink.getAttribute('href')).toBe(`#/edit/${archiveRow.id}`);
+  expect(window.location.hash).toBe(link);
+  fireEvent.click(editLink);
+  await screen.findByLabelText('Rating');
+  expect(value('Rating')).toBe('7');
+  change('Rating', '9');
+  change('Season', 't');
+  change('Period', 'day');
+  change('Day', '2025-12-02');
+  fireEvent.click(button('Save'));
+  await screen.findByText('Saved.');
+  await app.go('#/');
+  await title('Small Hours');
+  fireEvent.click(button('Making Maps'));
+  expect(screen.getByRole('link', { name: archiveRow.title }).getAttribute('href')).toBe(link);
+  expect(app.store.setCurrentSeason).toHaveBeenCalledExactlyOnceWith('s');
+  app.view.unmount();
+  localStorage.clear();
+  app.mount();
+  await title('Small Hours');
+  await app.go(link);
+  await title(archiveRow.title);
+  expect(screen.getByText('A paper map.')).toBeTruthy();
+  expect(screen.getByText(/First paragraph/).textContent).toBe(archiveRow.storyline);
+  expect(screen.getByText('December 2, 2025')).toBeTruthy();
+  expect(screen.getByText('9/10')).toBeTruthy();
+  expect(screen.getByText('Making Maps')).toBeTruthy();
+  await app.identity(null);
+  expect(screen.queryByText('A paper map.')).toBeNull();
+});
+
+it('orders dates and creation ties ahead of Undated in the no-season chart and index; chart inputs only switch preview', async () => {
+  const start = { ...archiveRow, ...date('2026-01-01'), id: uuid(2), title: 'Early', season_id: null };
+  const tie = { ...start, id: uuid(3), title: 'Later tie', created_at: '2026-01-02T00:00:00Z' };
+  const dash = { ...start, id: uuid(4), title: 'Unrated', rating: null, ...date('2026-01-02') };
+  const last = { ...original, id: uuid(5), title: 'Undated entry' };
+  const long = Array.from({ length: 30 }, (_, index) => ({ ...tie, ...date('2026-02-01'), id: uuid(index + 100), title: `Fictional ${index}` }));
+  setup('#/', [last, ...long, dash, tie, start], []);
+  await title('Unassigned');
+  const chart = screen.getByRole('group', { name: 'Episode ratings chart' });
+  const slots = within(chart).getAllByRole('button');
+  expect(slots).toHaveLength(34);
+  expect(slots.slice(0, 3).map((slot) => slot.getAttribute('aria-label'))).toEqual([
+    'Episode 1: Early, 7/10', 'Episode 2: Later tie, 7/10', 'Episode 3: Unrated, Not rated',
+  ]);
+  expect(slots[2].textContent).toContain('—');
+  expect(slots[2].querySelector('.rating-bar')).toBeNull();
+  expect(slots[0].querySelector('.rating-bar')).not.toBeNull();
+  const preview = screen.getByRole('region', { name: 'Episode preview' });
+  expect(chart.compareDocumentPosition(preview) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  const dated = screen.getByRole('list', { name: 'Dated episodes' });
+  expect(preview.compareDocumentPosition(dated) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(within(dated).getAllByRole('link').slice(0, 3).map((link) => link.getAttribute('href'))).toEqual([start, tie, dash].map(({ id }) => `#/episode/${id}`));
+  expect(within(screen.getByRole('list', { name: 'Undated episodes' })).getByRole('link').textContent).toContain(last.title);
+  fireEvent.click(slots[1]);
+  expect(within(preview).getByText(tie.title)).toBeTruthy();
+  // A touch tap activates the native button's click; the chart doesn't handle swipe as selection.
+  fireEvent.touchStart(slots[2]);
+  fireEvent.touchEnd(slots[2]);
+  fireEvent.click(slots[2]);
+  expect(within(preview).getByText(/Not rated/)).toBeTruthy();
+  fireEvent.keyDown(slots[2], { key: 'End' });
+  expect(document.activeElement).toBe(slots.at(-1));
+  expect(within(preview).getByText(last.title)).toBeTruthy();
+  expect(window.location.hash).toBe('#/');
+  fireEvent.click(within(preview).getByRole('link'));
+  await title(last.title);
+  expect(window.location.hash).toBe(`#/episode/${last.id}`);
+});
+
+it('ranks saved ratings across seasons from top navigation, excluding unrated and Trash, and allows clearing a rating', async () => {
+  const other = { ...archiveRow, id: uuid(2), title: 'Elsewhere', season_id: 't', rating: 8 };
+  const unassigned = { ...other, id: uuid(3), title: 'Unassigned winner', season_id: null, rating: 9 };
+  const gone = { ...other, id: uuid(4), title: 'Gone', rating: 10, trashed_at: '2026-02-01' };
+  const unrated = { ...other, id: uuid(5), title: 'No rating', rating: null };
+  const app = setup('#/', [archiveRow, other, unassigned, gone, unrated], archiveSeasons, 's');
+  await title('Small Hours');
+  const top = screen.getByRole('link', { name: 'Top-rated' });
+  expect(top.closest('nav')).toBeTruthy();
+  fireEvent.click(top);
+  await title('Top-rated');
+  const ranked = () => within(screen.getByRole('list', { name: 'Ranked episodes' })).getAllByRole('link').map((link) => link.getAttribute('href'));
+  expect(ranked()).toEqual([unassigned, other, archiveRow].map(({ id }) => `#/episode/${id}`));
+  await app.go(`#/edit/${other.id}`);
+  await screen.findByLabelText('Rating');
+  change('Rating', '');
+  fireEvent.click(button('Save'));
+  await screen.findByText('Saved.');
+  await app.go('#/top-rated');
+  expect(ranked()).toEqual([unassigned, archiveRow].map(({ id }) => `#/episode/${id}`));
+  await app.go(`#/episode/${gone.id}`);
+  expect(await screen.findByText('Episode not found.')).toBeTruthy();
+  await app.go('#/');
+  expect(screen.getByRole('link', { name: 'Trash' })).toBeTruthy();
+});
+
+it('manages named seasons without automatically choosing one, and will not delete a season containing even a trashed episode', async () => {
+  const app = setup('#/', [{ ...archiveRow, trashed_at: '2026-01-01' }], archiveSeasons, 's');
+  await title('Small Hours');
+  fireEvent.click(screen.getByRole('link', { name: 'Manage seasons' }));
+  await title('Manage seasons');
+  expect(screen.getByText('Move or permanently remove its episodes (including Trash) before deleting this season.')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Delete empty season' })).toBeNull();
+  change('New season name', 'New chapter');
+  fireEvent.click(button('Create season'));
+  await screen.findByText('Season created.');
+  change('Season to manage', 'added');
+  expect(value('Season name')).toBe('New chapter');
+  change('Season name', 'New title');
+  fireEvent.click(button('Rename season'));
+  await screen.findByDisplayValue('New title');
+  fireEvent.click(button('Delete empty season'));
+  expect(app.store.deleteSeason).not.toHaveBeenCalled();
+  fireEvent.click(button('Confirm season deletion'));
+  await screen.findByText('Season deleted.');
+  expect(value('Season to manage')).toBe('');
+  fireEvent.click(screen.getByRole('link', { name: 'Back to archive' }));
+  await title('Small Hours');
+  expect(app.store.deleteSeason).toHaveBeenCalledExactlyOnceWith('added');
+  expect(app.store.setCurrentSeason).not.toHaveBeenCalled();
+});
+
+it('recovers a pre-rating draft without clearing the saved rating', async () => {
+  localStorage.setItem(draftKey('first'), JSON.stringify({ version: original.version, fields: {
+    kind: 'undated', title: 'Earlier draft', synopsis: '', storyline: '', season: '', date: '', end: '',
+  } }));
+  const app = setup('#/edit/first', [{ ...original, rating: 6 }]);
+  await screen.findByDisplayValue('Earlier draft');
+  expect(value('Rating')).toBe('6');
+  fireEvent.click(button('Save'));
+  await screen.findByText('Saved.');
+  expect(app.store.save).toHaveBeenCalledWith(expect.objectContaining({ rating: 6 }), expect.any(Object));
+});
+
+it('recovers a draft after its selected season is deleted and saves in the displayed Unassigned scope', async () => {
+  const saved = { ...original, season_id: 't' };
+  const overlap = { ...original, id: uuid(1), title: 'Unassigned overlap', ...date('2026-05-01') };
+  const other = { ...overlap, id: uuid(2), title: 'Assigned overlap', season_id: 't' };
+  const route = '#/edit/first';
+  const app = setup(route, [saved, overlap, other], archiveSeasons, 't');
+  await screen.findByDisplayValue('Original');
+  change('Title', 'Draft title');
+  change('Storyline', 'First paragraph.\n\nSecond paragraph.');
+  change('Season', 's');
+  change('Period', 'day');
+  change('Day', '2026-05-01');
+  const snapshot = localStorage.getItem(draftKey('first'));
+  await app.go('#/');
+  fireEvent.click(button('Small Hours'));
+  fireEvent.click(screen.getByRole('link', { name: 'Manage seasons' }));
+  await title('Manage seasons');
+  fireEvent.click(button('Delete empty season'));
+  fireEvent.click(button('Confirm season deletion'));
+  await screen.findByText('Season deleted.');
+  await app.go(route);
+  await screen.findByDisplayValue('Draft title');
+  expect(value('Season')).toBe('');
+  expect(screen.getByText(/season is no longer available.*unassigned/i)).toBeTruthy();
+  expect(screen.getByText('Unassigned overlap')).toBeTruthy();
+  expect(screen.queryByText('Assigned overlap')).toBeNull();
+  expect(localStorage.getItem(draftKey('first'))).toBe(snapshot);
+  expect(app.store.save).not.toHaveBeenCalled();
+  expect((await app.store.load()).episodes.find(({ id }) => id === saved.id)).toEqual(saved);
+  fireEvent.click(button('Save anyway'));
+  await screen.findByText('Saved.');
+  expect(app.store.save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    title: 'Draft title', storyline: 'First paragraph.\n\nSecond paragraph.', season_id: null,
+  }), expect.objectContaining({ id: saved.id, version: saved.version }));
+});
+
+it('refreshes after a selected season is deleted while the editor is open, without retrying the write', async () => {
+  const app = setup('#/edit/first', [original], archiveSeasons);
+  await screen.findByDisplayValue('Original');
+  change('Title', 'Draft after remote deletion');
+  change('Season', 's');
+  const snapshot = localStorage.getItem(draftKey('first'));
+  await app.store.deleteSeason('s');
+  fireEvent.click(button('Save'));
+  await screen.findByText(/season is no longer available.*unassigned/i);
+  expect(value('Season')).toBe('');
+  expect(value('Title')).toBe('Draft after remote deletion');
+  expect(localStorage.getItem(draftKey('first'))).toBe(snapshot);
+  expect(app.store.save).toHaveBeenCalledTimes(1);
+  fireEvent.click(button('Save'));
+  await screen.findByText('Saved.');
+  expect(app.store.save).toHaveBeenLastCalledWith(expect.objectContaining({ season_id: null }), expect.objectContaining({ version: original.version }));
+});
+
+it('returns from episode detail to the browsed archive without changing the current season', async () => {
+  const app = setup('#/', [archiveRow], archiveSeasons, 't');
+  await title('Making Maps');
+  fireEvent.click(button('Small Hours'));
+  fireEvent.click(screen.getByRole('link', { name: archiveRow.title }));
+  await title(archiveRow.title);
+  const back = screen.getByRole('link', { name: 'Back to archive' });
+  expect(back.getAttribute('href')).toBe('#/');
+  fireEvent.click(back);
+  await title('Small Hours');
+  expect(screen.getByRole('button', { name: 'Small Hours', pressed: true })).toBeTruthy();
+  expect(app.store.setCurrentSeason).not.toHaveBeenCalled();
+});
+
+it('browses named seasons in a button strip without exposing settings controls on Home', async () => {
+  const app = setup('#/', [archiveRow], archiveSeasons, 's');
+  await title('Small Hours');
+  const strip = screen.getByRole('group', { name: 'Browse season' });
+  expect(within(strip).getAllByRole('button').map((item) => item.textContent)).toEqual(['S1', 'S2', 'Unassigned']);
+  expect(within(strip).getByRole('button', { name: 'Small Hours', pressed: true })).toBeTruthy();
+  expect(strip.compareDocumentPosition(screen.getByRole('group', { name: 'Episode ratings chart' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  fireEvent.click(within(strip).getByRole('button', { name: 'Unassigned' }));
+  await title('Unassigned');
+  expect(within(strip).getByRole('button', { name: 'Unassigned', pressed: true })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Clear current season' })).toBeNull();
+  expect(screen.queryByLabelText('New season name')).toBeNull();
+  expect(app.store.setCurrentSeason).not.toHaveBeenCalled();
+  const manage = screen.getByRole('link', { name: 'Manage seasons' });
+  expect(manage.getAttribute('href')).toBe('#/seasons');
+  fireEvent.click(manage);
+  await title('Manage seasons');
+  fireEvent.click(button('Clear current season'));
+  await screen.findByText('Current season cleared.');
+  expect(app.store.setCurrentSeason).toHaveBeenCalledExactlyOnceWith(null);
+});
+
+it('omits the visible chart legend while retaining spoken scores and selectable unrated slots', async () => {
+  setup('#/', [archiveRow, { ...archiveRow, id: uuid(2), title: 'Unrated example', rating: null }], archiveSeasons, 's');
+  await title('Small Hours');
+  expect(screen.queryByText(/out of 10.*not rated/i)).toBeNull();
+  const chart = screen.getByRole('group', { name: 'Episode ratings chart' });
+  expect(within(chart).getByRole('button', { name: /7\/10/, pressed: true })).toBeTruthy();
+  const dash = within(chart).getByRole('button', { name: /Unrated example, Not rated/ });
+  fireEvent.click(dash);
+  expect(dash.getAttribute('aria-pressed')).toBe('true');
+  expect(dash.querySelector('.rating-dash')?.textContent).toBe('—');
+});
+
+it('numbers flat season tabs by creation instant then ID, retaining their real names', async () => {
+  const created_at = '2026-01-01T10:00:00.000002+01:00';
+  const app = setup('#/', [], [
+    { id: 'b', name: 'Second', created_at },
+    { id: 'a', name: 'First', created_at },
+    { id: '0', name: 'Third', created_at: '2026-01-01T09:00:00.000003Z' },
+  ], 'b');
+  await title('Second');
+  const group = within(screen.getByRole('group', { name: 'Browse season' }));
+  expect(group.getAllByRole('button').map((tab) => tab.textContent)).toEqual(['S1', 'S2', 'S3', 'Unassigned']);
+  expect(group.getByRole('button', { name: 'Second', pressed: true }).title).toBe('Second');
+  fireEvent.click(group.getByRole('button', { name: 'First' }));
+  await title('First');
+  expect(app.store.setCurrentSeason).not.toHaveBeenCalled();
+});
+
+it('links Trash beside Manage seasons in the empty archive, not the top nav', async () => {
+  setup('#/', [], []);
+  await title('Unassigned');
+  expect(within(screen.getByRole('navigation', { name: 'Journal' })).queryByRole('link', { name: 'Trash' })).toBeNull();
+  const link = screen.getByRole('link', { name: 'Trash' });
+  expect(link.closest('footer')).toBe(screen.getByRole('link', { name: 'Manage seasons' }).closest('footer'));
+  fireEvent.click(link);
+  await title('Trash');
+  expect(window.location.hash).toBe('#/trash');
+  fireEvent.click(screen.getByRole('link', { name: 'Back to archive' }));
+  await title('Unassigned');
+});
+
+it.each([['Browse season', 'seasons'], ['Episode ratings chart', 'episode ratings']])(
+  'scrolls %s from outside the strip without selecting or navigating, updating at either edge', async (groupName, label) => {
+    const app = setup('#/', [archiveRow], archiveSeasons, 's');
+    await title('Small Hours');
+    const viewport = screen.getByRole('group', { name: groupName });
+    const frame = viewport.parentElement!;
+    const selected = within(viewport).getByRole('button', { pressed: true });
+    let width = 480;
+    let naturalContentWidth = 450;
+    const gutterWidth = label === 'seasons' ? 44 : 88;
+    const resize = () => fireEvent(window, new Event('resize'));
+    const right = `Scroll ${label} right`;
+    const left = `Scroll ${label} left`;
+    Object.defineProperty(frame, 'clientWidth', { get: () => width });
+    Object.defineProperties(viewport, {
+      clientWidth: { get: () => width < naturalContentWidth ? width - gutterWidth : width },
+      scrollWidth: { get: () => Math.max(naturalContentWidth, viewport.clientWidth) },
+    });
+    const scrollBy = vi.fn(({ left: delta }: ScrollToOptions) => {
+      viewport.scrollLeft = Math.min(viewport.scrollWidth - viewport.clientWidth, Math.max(0, viewport.scrollLeft + (delta ?? 0)));
+      fireEvent.scroll(viewport);
+    });
+    Object.defineProperty(viewport, 'scrollBy', { value: scrollBy });
+    resize();
+    expect(screen.queryByRole('button', { name: right })).toBeNull();
+    expect(screen.queryByRole('button', { name: left })).toBeNull();
+    width = 420;
+    resize();
+    expect(screen.queryByRole('button', { name: left })).toBeNull();
+    expect(viewport.contains(button(right))).toBe(false);
+    fireEvent.click(button(right));
+    expect(scrollBy).toHaveBeenCalledWith(expect.objectContaining({ left: expect.any(Number) }));
+    expect(viewport.scrollLeft).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: right })).toBeNull();
+    fireEvent.click(button(left));
+    expect(viewport.scrollLeft).toBe(0);
+    viewport.scrollLeft = 20;
+    fireEvent.scroll(viewport);
+    expect(button(left)).toBeTruthy();
+    expect(button(right)).toBeTruthy();
+    width = 480;
+    resize();
+    expect(screen.queryByRole('button', { name: left })).toBeNull();
+    expect(screen.queryByRole('button', { name: right })).toBeNull();
+    naturalContentWidth = 700;
+    resize();
+    expect(button(right)).toBeTruthy();
+    expect(selected.getAttribute('aria-pressed')).toBe('true');
+    expect(window.location.hash).toBe('#/');
+    expect(app.store.setCurrentSeason).not.toHaveBeenCalled();
+  },
+);
+
+it('recovers invalid and decimal rating drafts, then saves and displays the exact rating', async () => {
+  const other = { ...archiveRow, id: uuid(2), title: 'Other score', rating: 7.4 };
+  const route = `#/edit/${archiveRow.id}`;
+  const app = setup(route, [archiveRow, other], archiveSeasons, 's');
+  await screen.findByLabelText('Rating');
+  change('Rating', '7.55');
+  await app.go('#/');
+  await app.go(route);
+  await screen.findByDisplayValue('7.55');
+  fireEvent.click(button('Save'));
+  expect(screen.getByRole('alert').textContent).toMatch(/one decimal place/);
+  expect(app.store.save).not.toHaveBeenCalled();
+  change('Rating', '7.5');
+  await app.go('#/');
+  await app.go(route);
+  await screen.findByDisplayValue('7.5');
+  fireEvent.click(button('Save'));
+  await title(archiveRow.title);
+  expect(screen.getByText('7.5/10')).toBeTruthy();
+  expect(app.store.save).toHaveBeenCalledWith(expect.objectContaining({ rating: 7.5 }), expect.objectContaining({ version: archiveRow.version }));
+  await app.go('#/');
+  expect(screen.getByRole('button', { name: /7\.5\/10/ }).querySelector<HTMLElement>('.rating-bar')?.style.height).toBe('75%');
+  await app.go('#/top-rated');
+  const ranked = within(screen.getByRole('list', { name: 'Ranked episodes' })).getAllByRole('link');
+  expect(ranked.map((link) => link.getAttribute('href'))).toEqual([archiveRow, other].map(({ id }) => `#/episode/${id}`));
+});
+
+it('keeps an accessible archive heading without showing the old summary or rating axis', async () => {
+  setup('#/', [archiveRow], archiveSeasons, 's');
+  expect((await title('Small Hours')).classList.contains('archive-sr')).toBe(true);
+  expect(screen.queryByText('Current season')).toBeNull();
+  expect(screen.queryByText('1 episode')).toBeNull();
+  expect(screen.queryByText('0')).toBeNull();
+  expect(screen.getByText('Season').parentElement?.contains(screen.getByRole('group', { name: 'Browse season' }))).toBe(true);
+});
+
+it('pages the chart to a measured slot including its inset and gap, even at the last edge', async () => {
+  setup('#/', Array.from({ length: 11 }, (_, i) => ({ ...archiveRow, id: uuid(i + 10) })), archiveSeasons, 's');
+  await title('Small Hours');
+  const viewport = screen.getByRole('group', { name: 'Episode ratings chart' });
+  const frame = viewport.parentElement!;
+  const track = viewport.firstElementChild!;
+  const slots = within(viewport).getAllByRole('button');
+  Object.defineProperty(frame, 'clientWidth', { value: 338 });
+  Object.defineProperties(viewport, {
+    clientWidth: { value: 250 },
+    scrollWidth: { get: () => 593 + (parseFloat(viewport.style.getPropertyValue('--strip-tail')) || 0) },
+  });
+  const rect = (x: number, width: number) => new DOMRect(x, 0, width, 80);
+  viewport.getBoundingClientRect = () => rect(62, 250);
+  track.getBoundingClientRect = () => rect(62 - viewport.scrollLeft, 593);
+  slots.forEach((slot, index) => { slot.getBoundingClientRect = () => rect(64 + 54 * index - viewport.scrollLeft, 49); });
+  const scrollBy = vi.fn(({ left = 0 }: ScrollToOptions) => {
+    viewport.scrollLeft = Math.max(0, Math.min(viewport.scrollWidth - viewport.clientWidth, viewport.scrollLeft + left));
+    fireEvent.scroll(viewport);
+  });
+  Object.defineProperty(viewport, 'scrollBy', { value: scrollBy });
+  fireEvent(window, new Event('resize'));
+  fireEvent.click(button('Scroll episode ratings right'));
+  expect(viewport.scrollLeft).toBe(216);
+  fireEvent.click(button('Scroll episode ratings right'));
+  expect(viewport.scrollLeft).toBe(378);
+  expect(screen.queryByRole('button', { name: 'Scroll episode ratings right' })).toBeNull();
+  fireEvent.click(button('Scroll episode ratings left'));
+  expect(viewport.scrollLeft).toBe(162);
+  expect(slots[0].getAttribute('aria-pressed')).toBe('true');
+  expect(window.location.hash).toBe('#/');
+});
+
+it('shows the displayed season ordinal and rounds only the average of saved live rated episodes', async () => {
+  const rated = (id: number, rating: number | null, season_id: string | null) =>
+    ({ ...archiveRow, id: uuid(id), title: `Episode ${id}`, rating, season_id });
+  const app = setup('#/', [rated(1, 7.4, 's'), rated(2, 7.5, 's'), rated(3, null, 's'),
+    { ...rated(4, 10, 's'), trashed_at: '2026-01-01' }, rated(5, 2, 't'), rated(6, 9, null)], archiveSeasons, 's');
+  await title('Small Hours');
+  const chart = screen.getByRole('region', { name: 'S1 Episodes' });
+  expect(within(chart).queryByRole('heading', { name: 'Episode ratings' })).toBeNull();
+  expect(within(chart).getByText(/7\.5\s+Average/)).toBeTruthy();
+  expect(within(chart).getByText('★').getAttribute('aria-hidden')).toBe('true');
+  const slots = within(chart).getByRole('group', { name: 'Episode ratings chart' });
+  expect(within(slots).getByRole('button', { name: /7\.4\/10/ })).toBeTruthy();
+  expect(within(slots).getByRole('button', { name: /7\.5\/10/ })).toBeTruthy();
+  expect(within(slots).getAllByRole('button')).toHaveLength(3);
+  fireEvent.click(button('Making Maps'));
+  expect(within(screen.getByRole('region', { name: 'S2 Episodes' })).getByText(/2\.0\s+Average/)).toBeTruthy();
+  fireEvent.click(button('Unassigned'));
+  expect(within(screen.getByRole('region', { name: 'Unassigned Episodes' })).getByText(/9\.0\s+Average/)).toBeTruthy();
+  expect(app.store.setCurrentSeason).not.toHaveBeenCalled();
+});
+
+it('shows no invented score for all-unrated or empty seasons', async () => {
+  setup('#/', [{ ...archiveRow, rating: null }], archiveSeasons, 's');
+  await title('Small Hours');
+  expect(screen.getByRole('heading', { name: 'S1 Episodes' })).toBeTruthy();
+  expect(screen.getByText('No ratings yet')).toBeTruthy();
+  expect(screen.queryByText(/\d+\.\d+\s+Average/)).toBeNull();
+  expect(screen.getByRole('button', { name: /Not rated/ })).toBeTruthy();
+  fireEvent.click(button('Making Maps'));
+  expect(screen.getByRole('heading', { name: 'S2 Episodes' })).toBeTruthy();
+  expect(screen.getByText('No episodes yet.')).toBeTruthy();
+  expect(screen.queryByText(/\d+\.\d+\s+Average/)).toBeNull();
+  expect(screen.queryByRole('group', { name: 'Episode ratings chart' })).toBeNull();
 });

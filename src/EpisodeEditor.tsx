@@ -1,13 +1,17 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { EpisodeCreateConflict, matchesInitialSave, type Episode, type EpisodeFields, type EpisodeStore, type JournalData } from './episodes';
 import { draftKey, episodeWasPurged, purgeKey, readEpisodeDraft, removeMatchingDraft, type DraftFields as Fields, type EpisodeDraft as Draft } from './episodeDrafts';
+import { ratingLabel } from './archive';
 import { coverageFor, dateRange, periodFor, periodKinds, periodLabel, type PeriodKind } from './periods';
 
+const ratingHelp = 'Enter a rating from 1 to 10 with at most one decimal place (for example, 7.5), or leave it blank.';
+const validRating = (value: string) => /^(?:[1-9](?:\.[0-9])?|10(?:\.0)?)?$/.test(value);
+
 const periodNames = { undated: 'Undated', day: 'Day', week: 'Week (Monday–Sunday)', month: 'Month', custom: 'Custom range' };
-function formFor(row?: Episode): Draft {
+function formFor(row?: Episode, defaultSeason?: string | null): Draft {
   const kind = row?.period_kind ?? 'undated';
   return { version: row?.version ?? null, fields: { kind, title: row?.title ?? '', synopsis: row?.synopsis ?? '',
-    storyline: row?.storyline ?? '', season: row?.season_id ?? '', date: row?.period_start?.slice(0, kind === 'month' ? 7 : 10) ?? '',
+    storyline: row?.storyline ?? '', season: row ? row.season_id ?? '' : defaultSeason ?? '', rating: row?.rating?.toString() ?? '', date: row?.period_start?.slice(0, kind === 'month' ? 7 : 10) ?? '',
     end: kind === 'custom' ? row?.period_end ?? '' : '' } };
 }
 function Copy({ fields, data }: { fields: Fields; data: JournalData }) {
@@ -17,6 +21,7 @@ function Copy({ fields, data }: { fields: Fields; data: JournalData }) {
     <dt>Episode Synopsis</dt><dd>{fields.synopsis || '—'}</dd>
     <dt>Storyline</dt><dd>{fields.storyline || '—'}</dd>
     <dt>Season</dt><dd>{data.seasons.find(({ id }) => id === fields.season)?.name ?? 'Unassigned'}</dd>
+    {fields.rating !== undefined && <><dt>Rating</dt><dd>{validRating(fields.rating.trim()) ? ratingLabel(fields.rating.trim() ? Number(fields.rating) : null) : fields.rating}</dd></>}
     <dt>Period</dt><dd>{period ? periodLabel(period) : `${periodNames[fields.kind]}: ${fields.date} ${fields.end}`}</dd>
   </dl>;
 }
@@ -28,7 +33,7 @@ export function EpisodeEditor({ id, scope, data, store, refresh, purgedIds, onCu
 }) {
   const key = draftKey(scope, id);
   const [initial] = useState(() => readEpisodeDraft(key));
-  const [draft, setDraft] = useState(() => initial.draft ?? formFor(data.episodes.find((row) => row.id === id)));
+  const [draft, setDraft] = useState(() => initial.draft ?? formFor(data.episodes.find((row) => row.id === id), id === null ? data.currentSeasonId : null));
   const [recovered, setRecovered] = useState(!!initial.draft);
   const [hasDraft, setHasDraft] = useState(!!initial.draft);
   const [localWarning, setLocalWarning] = useState<'changed' | 'unavailable' | null>(null);
@@ -61,14 +66,20 @@ export function EpisodeEditor({ id, scope, data, store, refresh, purgedIds, onCu
   }, [key, scope, target]);
 
   const { fields } = draft;
+  // Derive the usable assignment without rewriting the recovered draft or its revision.
+  const seasonId = data.seasons.find(({ id }) => id === fields.season)?.id ?? null;
+  const missingSeason = !!fields.season && seasonId === null;
   const period = periodFor(fields.kind, fields.date, fields.end);
-  const saveFields: EpisodeFields | null = period && fields.title.trim() ? { ...period, title: fields.title.trim(),
-    synopsis: fields.synopsis || null, storyline: fields.storyline || null, season_id: fields.season || null } : null;
+  const rating = fields.rating ?? current?.rating?.toString() ?? '';
+  const ratingText = rating.trim();
+  const ratingInvalid = !validRating(ratingText);
+  const saveFields: EpisodeFields | null = period && fields.title.trim() && !ratingInvalid ? { ...period, title: fields.title.trim(),
+    synopsis: fields.synopsis || null, storyline: fields.storyline || null, season_id: seasonId, rating: ratingText ? Number(ratingText) : null } : null;
   const changed = !!current && (draft.version !== null ? draft.version !== current.version
     : !!id || !saveFields || !matchesInitialSave(current, saveFields));
   const unavailable = !current && (id !== null || draft.version !== null || stale);
   const blocked = purged || unavailable || !!current?.trashed_at || changed || stale;
-  const coverage = period && coverageFor(period, fields.season || null, target ?? null, data.episodes);
+  const coverage = period && coverageFor(period, seasonId, target ?? null, data.episodes);
 
   function persist(next: Draft) {
     const withId = id === null && !next.episodeId ? { ...next, episodeId: crypto.randomUUID() } : next;
@@ -94,7 +105,7 @@ export function EpisodeEditor({ id, scope, data, store, refresh, purgedIds, onCu
       if (removed) raw.current = null;
       setLocalWarning(removed ? null : 'changed');
     } catch { setError('Could not discard the draft from browser storage.'); return; }
-    setDraft(formFor(id ? current : undefined));
+    setDraft(formFor(id ? current : undefined, id === null ? data.currentSeasonId : null));
     setHasDraft(false);
     setRecovered(false);
     setStale(false);
@@ -131,7 +142,7 @@ export function EpisodeEditor({ id, scope, data, store, refresh, purgedIds, onCu
   async function mutate(action: 'save' | 'trash') {
     if (locked.current || blocked || (target && episodeWasPurged(scope, target))) return;
     if (action === 'save' && !saveFields) {
-      setError(!fields.title.trim() ? 'Enter a title.' : 'Choose a valid period. The end date cannot be before the start date.');
+      setError(!fields.title.trim() ? 'Enter a title.' : ratingInvalid ? ratingHelp : 'Choose a valid period. The end date cannot be before the start date.');
       return;
     }
     if (action === 'trash' && !current) return;
@@ -163,6 +174,13 @@ export function EpisodeEditor({ id, scope, data, store, refresh, purgedIds, onCu
       if (problem instanceof EpisodeCreateConflict) {
         setStale(true);
         onCurrent(problem.episode);
+      } else if (action === 'save' && seasonId && problem && typeof problem === 'object' && 'code' in problem && problem.code === '23503') {
+        try {
+          await refresh();
+          if (active.current) setError('Could not save with the selected season. The journal was refreshed; review the selection before saving again. Your draft is still here.');
+        } catch {
+          if (active.current) setError('Could not save with the selected season or refresh the journal. Choose Unassigned or reopen the editor to refresh. Your draft is still here.');
+        }
       } else setError('Could not complete the action. Your edits are still here.');
     } finally { locked.current = false; if (active.current) setBusy(false); }
   }
@@ -200,8 +218,12 @@ export function EpisodeEditor({ id, scope, data, store, refresh, purgedIds, onCu
           <label>Storyline<textarea rows={10} value={fields.storyline} onChange={(e) => change('storyline', e.target.value)} /></label>
         </div>
         <div className="episode-options">
-          <label>Season<select value={fields.season} onChange={(e) => change('season', e.target.value)}><option value="">Unassigned</option>
+          <label>Season<select value={seasonId ?? ''} aria-describedby={missingSeason ? 'episode-season-unavailable' : undefined}
+            onChange={(e) => change('season', e.target.value)}><option value="">Unassigned</option>
             {data.seasons.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}</select></label>
+          {missingSeason && <p id="episode-season-unavailable" className="label" role="status">
+            The selected season is no longer available. Saving will leave this episode Unassigned unless you choose another season.
+          </p>}
           <label>Period<select value={fields.kind} onChange={(e) => change('kind', e.target.value as PeriodKind)}>
             {periodKinds.map((kind) => <option value={kind} key={kind}>{periodNames[kind]}</option>)}</select></label>
           {fields.kind !== 'undated' && <label>{fields.kind === 'day' ? 'Day' : fields.kind === 'week' ? 'Day in week' : fields.kind === 'month' ? 'Month' : 'Start date'}
@@ -209,6 +231,11 @@ export function EpisodeEditor({ id, scope, data, store, refresh, purgedIds, onCu
               value={fields.date} onChange={(e) => change('date', e.target.value)} /></label>}
           {fields.kind === 'custom' && <label>End date<input type="date" required min={fields.date || undefined} value={fields.end} onChange={(e) => change('end', e.target.value)} /></label>}
           {period?.period_start && <p className="label">{periodLabel(period)}</p>}
+          <div className="episode-rating-field">
+            <label>Rating<input inputMode="decimal" value={rating} aria-describedby="episode-rating-help"
+              aria-invalid={ratingInvalid || undefined} onChange={(event) => change('rating', event.target.value)} /></label>
+            <p className="label" id="episode-rating-help">{ratingHelp}</p>
+          </div>
           <div aria-live="polite">{!!coverage?.covered && <div className="period-coverage">
             <p>{coverage.covered === coverage.total ? 'Full' : 'Partial'} coverage: {coverage.covered} of {coverage.total} {coverage.total === 1 ? 'day' : 'days'}</p>
             <p>Covered dates: {coverage.dates.map(({ start, end }) => <mark key={start}>{dateRange(start, end)}</mark>)}</p>

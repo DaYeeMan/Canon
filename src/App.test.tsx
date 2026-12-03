@@ -16,7 +16,7 @@ const button = (name: string) => screen.getByRole('button', { name });
 const enter = (name: string, value: string) => fireEvent.change(screen.getByLabelText(name, { exact: true }), { target: { value } });
 const hideJournal = () => expect(screen.queryByText('The Long Way Home')).toBeNull();
 const row: Episode = { id: 'blue-hour', title: 'The Long Way Home', synopsis: 'A late train', storyline: null, season_id: null,
-  period_kind: 'undated', period_start: null, period_end: null, trashed_at: null, version: 'version' };
+  period_kind: 'undated', period_start: null, period_end: null, trashed_at: null, version: 'version', rating: null, created_at: '2026-01-01T00:00:00Z' };
 const identity = (signedIn: boolean) => signedIn ? 'test-owner' : null;
 
 function setup(path = '/', signedIn: boolean | null = false) {
@@ -29,7 +29,8 @@ function setup(path = '/', signedIn: boolean | null = false) {
       return () => {};
     }),
     journal: vi.fn<CanonAuth['journal']>(() => ({
-      load: async () => ({ episodes: [row], seasons: [] }), save: vi.fn(), move: vi.fn(), purge: vi.fn(),
+      load: async () => ({ episodes: [row], seasons: [], currentSeasonId: null }), save: vi.fn(), move: vi.fn(), purge: vi.fn(),
+      setCurrentSeason: vi.fn(), createSeason: vi.fn(), renameSeason: vi.fn(), deleteSeason: vi.fn(),
     })),
     signIn: vi.fn<CanonAuth['signIn']>(async () => listener(identity(true))),
     signOut: vi.fn<CanonAuth['signOut']>(async () => listener(null)),
@@ -56,10 +57,10 @@ describe('journal session gate', () => {
     const { session } = setup('/', null);
     hideJournal();
     session(true);
-    expect(await screen.findByRole('heading', { name: 'Episodes' })).toBeTruthy();
-    expect(within(screen.getByRole('list', { name: 'Episodes' })).getAllByRole('listitem')).toHaveLength(1);
+    expect(await screen.findByRole('heading', { name: 'Unassigned' })).toBeTruthy();
+    expect(within(screen.getByRole('list', { name: 'Undated episodes' })).getAllByRole('listitem')).toHaveLength(1);
     fireEvent.click(screen.getByRole('link', { name: row.title }));
-    expect(await screen.findByDisplayValue(row.title)).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: row.title, level: 1 })).toBeTruthy();
     session(false);
     expect(heading('Sign in')).toBeTruthy();
     expect(screen.queryByDisplayValue(row.title)).toBeNull();
@@ -145,7 +146,7 @@ describe('password recovery UI', () => {
 
   it('handles a reset link entered while the journal is open', async () => {
     const { auth } = setup('/', true);
-    await screen.findByText(row.title);
+    await screen.findByRole('link', { name: row.title });
     act(() => {
       window.history.pushState(null, '', resetLink);
       window.dispatchEvent(new HashChangeEvent('hashchange'));
