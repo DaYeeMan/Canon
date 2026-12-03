@@ -11,20 +11,22 @@ export function SeasonBrowser({ data, rows, season, browse, manageHref, trashHre
   data: JournalData; rows: Episode[]; season: Season | undefined; browse: (id: string | null) => void; manageHref: string; trashHref: string;
 }) {
   const id = season?.id ?? null;
-  const episodes = rows.filter((row) => row.season_id === id);
+  const seasons = orderSeasons(data.seasons);
+  const episodes = rows.filter((row) => row.season_id === id && !row.trashed_at);
+  const ordinal = season ? `S${seasons.findIndex((entry) => entry.id === season.id) + 1}` : 'Unassigned';
   return <>
     <h1 className="archive-sr">{season?.name ?? 'Unassigned'}</h1>
     <div className="season-navigation">
       <p className="archive-kicker">Season</p>
       <ArchiveScrollStrip className="season-strip" label="Browse season" scrollLabel="seasons">
         <div className="season-tabs">
-          {orderSeasons(data.seasons).map((entry, index) => <button key={entry.id} type="button" aria-label={entry.name}
+          {seasons.map((entry, index) => <button key={entry.id} type="button" aria-label={entry.name}
             title={entry.name} aria-pressed={id === entry.id} onClick={() => browse(entry.id)}>S{index + 1}</button>)}
           <button type="button" aria-pressed={id === null} onClick={() => browse(null)}>Unassigned</button>
         </div>
       </ArchiveScrollStrip>
     </div>
-    <SeasonEpisodes key={id ?? ''} rows={episodes} />
+    <SeasonEpisodes key={id ?? ''} rows={episodes} ordinal={ordinal} />
     <footer className="archive-footer"><a href={manageHref}>Manage seasons</a><a href={trashHref}>Trash</a></footer>
   </>;
 }
@@ -99,18 +101,32 @@ function SeasonManagement({ season, isCurrent, pending, manage, nonempty }: {
   </>;
 }
 
-function SeasonEpisodes({ rows }: { rows: Episode[] }) {
+function SeasonEpisodes({ rows, ordinal }: { rows: Episode[]; ordinal: string }) {
   const [selected, setSelected] = useState<string | null>(null);
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
   const ordered = orderEpisodes(rows);
-  if (ordered.length === 0) return <p>No episodes yet.</p>;
+  const ratings = rows.flatMap(({ rating }) => rating === null ? [] : [rating]);
+  // Sum the saved tenths as integers so a mean like 7.45 displays as 7.5.
+  const tenths = ratings.reduce((sum, rating) => sum + Math.round(rating * 10), 0);
+  const average = ratings.length ? (Math.round(tenths / ratings.length) / 10).toFixed(1) : null;
+  const heading = <div className="rating-heading">
+    <h2 id="rating-heading">{ordinal} Episodes</h2>
+    <span className="rating-summary">
+      {average === null ? 'No ratings yet' : <>
+        <span className="rating-star" aria-hidden="true">★</span><span>{`${average} Average`}</span>
+      </>}
+    </span>
+  </div>;
+  if (ordered.length === 0) return <section className="archive-chart" aria-labelledby="rating-heading">
+    {heading}<p>No episodes yet.</p>
+  </section>;
   const firstUndated = ordered.findIndex((row) => row.period_start === null);
   const datedCount = firstUndated === -1 ? ordered.length : firstUndated;
   const current = Math.max(0, ordered.findIndex((row) => row.id === selected));
   const preview = ordered[current];
   return <>
     <section className="archive-chart" aria-labelledby="rating-heading">
-      <h2 id="rating-heading">Episode ratings</h2>
+      {heading}
       <p className="archive-sr" id="rating-instructions">Select an episode to preview it. Scroll for more, or use the arrow keys in the chart.</p>
       <ArchiveScrollStrip className="rating-strip" label="Episode ratings chart" scrollLabel="episode ratings" describedBy="rating-instructions" snapSlots>
         <div className="rating-slots">

@@ -612,12 +612,13 @@ it.each([['Browse season', 'seasons'], ['Episode ratings chart', 'episode rating
     const selected = within(viewport).getByRole('button', { pressed: true });
     let width = 480;
     let naturalContentWidth = 450;
+    const gutterWidth = label === 'seasons' ? 44 : 88;
     const resize = () => fireEvent(window, new Event('resize'));
     const right = `Scroll ${label} right`;
     const left = `Scroll ${label} left`;
     Object.defineProperty(frame, 'clientWidth', { get: () => width });
     Object.defineProperties(viewport, {
-      clientWidth: { get: () => width < naturalContentWidth ? width - 88 : width },
+      clientWidth: { get: () => width < naturalContentWidth ? width - gutterWidth : width },
       scrollWidth: { get: () => Math.max(naturalContentWidth, viewport.clientWidth) },
     });
     const scrollBy = vi.fn(({ left: delta }: ScrollToOptions) => {
@@ -722,4 +723,39 @@ it('pages the chart to a measured slot including its inset and gap, even at the 
   expect(viewport.scrollLeft).toBe(162);
   expect(slots[0].getAttribute('aria-pressed')).toBe('true');
   expect(window.location.hash).toBe('#/');
+});
+
+it('shows the displayed season ordinal and rounds only the average of saved live rated episodes', async () => {
+  const rated = (id: number, rating: number | null, season_id: string | null) =>
+    ({ ...archiveRow, id: uuid(id), title: `Episode ${id}`, rating, season_id });
+  const app = setup('#/', [rated(1, 7.4, 's'), rated(2, 7.5, 's'), rated(3, null, 's'),
+    { ...rated(4, 10, 's'), trashed_at: '2026-01-01' }, rated(5, 2, 't'), rated(6, 9, null)], archiveSeasons, 's');
+  await title('Small Hours');
+  const chart = screen.getByRole('region', { name: 'S1 Episodes' });
+  expect(within(chart).queryByRole('heading', { name: 'Episode ratings' })).toBeNull();
+  expect(within(chart).getByText(/7\.5\s+Average/)).toBeTruthy();
+  expect(within(chart).getByText('★').getAttribute('aria-hidden')).toBe('true');
+  const slots = within(chart).getByRole('group', { name: 'Episode ratings chart' });
+  expect(within(slots).getByRole('button', { name: /7\.4\/10/ })).toBeTruthy();
+  expect(within(slots).getByRole('button', { name: /7\.5\/10/ })).toBeTruthy();
+  expect(within(slots).getAllByRole('button')).toHaveLength(3);
+  fireEvent.click(button('Making Maps'));
+  expect(within(screen.getByRole('region', { name: 'S2 Episodes' })).getByText(/2\.0\s+Average/)).toBeTruthy();
+  fireEvent.click(button('Unassigned'));
+  expect(within(screen.getByRole('region', { name: 'Unassigned Episodes' })).getByText(/9\.0\s+Average/)).toBeTruthy();
+  expect(app.store.setCurrentSeason).not.toHaveBeenCalled();
+});
+
+it('shows no invented score for all-unrated or empty seasons', async () => {
+  setup('#/', [{ ...archiveRow, rating: null }], archiveSeasons, 's');
+  await title('Small Hours');
+  expect(screen.getByRole('heading', { name: 'S1 Episodes' })).toBeTruthy();
+  expect(screen.getByText('No ratings yet')).toBeTruthy();
+  expect(screen.queryByText(/\d+\.\d+\s+Average/)).toBeNull();
+  expect(screen.getByRole('button', { name: /Not rated/ })).toBeTruthy();
+  fireEvent.click(button('Making Maps'));
+  expect(screen.getByRole('heading', { name: 'S2 Episodes' })).toBeTruthy();
+  expect(screen.getByText('No episodes yet.')).toBeTruthy();
+  expect(screen.queryByText(/\d+\.\d+\s+Average/)).toBeNull();
+  expect(screen.queryByRole('group', { name: 'Episode ratings chart' })).toBeNull();
 });
