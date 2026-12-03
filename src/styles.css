@@ -315,7 +315,7 @@ main:has(.journal-header) { padding-block-start: 0; }
   display: grid; place-items: center; inline-size: 44px; block-size: 44px; min-block-size: 44px;
   padding: 0; color: inherit; border: 1px solid transparent; background: transparent;
 }
-.photo-viewer-icon { flex: none; }
+.photo-viewer-icon { flex: none; border-color: var(--photo-rule); border-radius: 50%; }
 .photo-viewer-icon svg { width: 1.25rem; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .photo-viewer-icon:hover:not(:disabled) { border-color: var(--photo-rule); background: var(--photo-mat); }
 .photo-viewer-icon:disabled { opacity: 0.45; cursor: default; }
@@ -330,7 +330,7 @@ main:has(.journal-header) { padding-block-start: 0; }
 .photo-viewer-filmstrip img { display: block; inline-size: 100%; block-size: 100%; object-fit: cover; }
 @media (max-width: 36rem) {
   .photo-viewer-layout { grid-template-areas: 'image image image' 'previous count next' 'strip strip strip'; }
-  .photo-viewer-image { block-size: clamp(9rem, min(49dvh, 95vw), 25rem); }
+  .photo-viewer-image { block-size: clamp(9rem, min(49dvh, 65vw), 25rem); }
 }
 .photo-editor-list li { border-block-start: 1px solid var(--rule); padding-block: 8px; }
 .photo-editor-list img { display: block; width: 64px; height: 64px; object-fit: cover; }
