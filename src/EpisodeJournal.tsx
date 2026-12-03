@@ -129,7 +129,6 @@ export function EpisodeJournal({ store, scope, hash, signOut }: { store: Episode
       <nav aria-label="Journal" className="journal-nav">
         <a href={home} aria-current={inHome ? 'page' : undefined} onClick={() => { setConfirm(null); setBrowsing(undefined); }}>Episodes</a>
         <a href={topRated} aria-current={ranking ? 'page' : undefined}>Top-rated</a>
-        <a href={trash} aria-current={inTrash ? 'page' : undefined} onClick={() => setConfirm(null)}>Trash</a>
         <a className="journal-new" href="#/new" aria-label="New episode" aria-current={hash === '#/new' ? 'page' : undefined} onClick={() => setConfirm(null)}>
           <span aria-hidden="true">+</span><span className="journal-new-label" aria-hidden="true">New episode</span>
         </a>
@@ -147,6 +146,7 @@ export function EpisodeJournal({ store, scope, hash, signOut }: { store: Episode
         if (navigate && window.location.hash === hash) window.location.hash = id && !row.trashed_at ? episodeHref(row) : home;
       }}
       clearNotice={() => setNotice('')} /> : inTrash ? <>
+      <a className="archive-back" href={home} onClick={() => setConfirm(null)}><span aria-hidden="true">←</span> Back to archive</a>
       <h1>Trash</h1>
       {rows.length === 0 ? <p>Trash is empty.</p> : <ul className="episodes" aria-label="Trashed episodes">
         {rows.map((row) => <li key={row.id}>
@@ -167,6 +167,6 @@ export function EpisodeJournal({ store, scope, hash, signOut }: { store: Episode
       ranking ? <TopRated rows={rows} seasons={data.seasons} /> :
       managingSeasons ? <SeasonsSettings data={data} initialSeason={season} manage={manageSeason} pending={seasonPending}
         error={seasonError} backHref={home} /> :
-        <SeasonBrowser data={data} rows={rows} season={season} browse={setBrowsing} manageHref={seasonsRoute} />)}
+        <SeasonBrowser data={data} rows={rows} season={season} browse={setBrowsing} manageHref={seasonsRoute} trashHref={trash} />)}
   </section>;
 }

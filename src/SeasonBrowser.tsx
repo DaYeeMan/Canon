@@ -1,13 +1,14 @@
 import { useRef, useState, type FormEvent } from 'react';
-import { episodeHref, orderEpisodes, rankEpisodes, ratingLabel } from './archive';
+import { episodeHref, orderEpisodes, orderSeasons, rankEpisodes, ratingLabel } from './archive';
 import type { Episode, JournalData, Season } from './episodes';
 import { periodLabel } from './periods';
+import { ArchiveScrollStrip } from './ArchiveScrollStrip';
 
 export type SeasonAction = { kind: 'current'; id: string | null } | { kind: 'create'; name: string } |
   { kind: 'rename'; id: string; name: string } | { kind: 'delete'; id: string };
 
-export function SeasonBrowser({ data, rows, season, browse, manageHref }: {
-  data: JournalData; rows: Episode[]; season: Season | undefined; browse: (id: string | null) => void; manageHref: string;
+export function SeasonBrowser({ data, rows, season, browse, manageHref, trashHref }: {
+  data: JournalData; rows: Episode[]; season: Season | undefined; browse: (id: string | null) => void; manageHref: string; trashHref: string;
 }) {
   const id = season?.id ?? null;
   const episodes = rows.filter((row) => row.season_id === id);
@@ -17,12 +18,18 @@ export function SeasonBrowser({ data, rows, season, browse, manageHref }: {
       <p className="archive-kicker">{isCurrent ? 'Current season' : 'Archive index'}</p>
       <h1>{season?.name ?? 'Unassigned'}</h1><p className="season-count">{episodes.length} {episodes.length === 1 ? 'episode' : 'episodes'}</p>
     </div>
-    <div className="season-strip" role="group" aria-label="Browse season">
-      {[...data.seasons, { id: null, name: 'Unassigned' }].map((entry) => <button key={entry.id ?? ''}
-        type="button" aria-pressed={id === entry.id} onClick={() => browse(entry.id)}>{entry.name}</button>)}
+    <div className="season-navigation">
+      <p className="archive-kicker">Season</p>
+      <ArchiveScrollStrip className="season-strip" label="Browse season" scrollLabel="seasons">
+        <div className="season-tabs">
+          {orderSeasons(data.seasons).map((entry, index) => <button key={entry.id} type="button" aria-label={entry.name}
+            title={entry.name} aria-pressed={id === entry.id} onClick={() => browse(entry.id)}>S{index + 1}</button>)}
+          <button type="button" aria-pressed={id === null} onClick={() => browse(null)}>Unassigned</button>
+        </div>
+      </ArchiveScrollStrip>
     </div>
     <SeasonEpisodes key={id ?? ''} rows={episodes} />
-    <footer className="archive-footer"><a href={manageHref}>Manage seasons</a></footer>
+    <footer className="archive-footer"><a href={manageHref}>Manage seasons</a><a href={trashHref}>Trash</a></footer>
   </>;
 }
 
@@ -111,7 +118,7 @@ function SeasonEpisodes({ rows }: { rows: Episode[] }) {
       <p className="archive-sr" id="rating-instructions">Select an episode to preview it. Scroll for more, or use the arrow keys in the chart.</p>
       <div className="rating-scale">
         <div className="rating-axis" aria-hidden="true"><span>10</span><span>5</span><span>0</span></div>
-        <div className="rating-strip" role="group" aria-label="Episode ratings chart" aria-describedby="rating-instructions">
+        <ArchiveScrollStrip className="rating-strip" label="Episode ratings chart" scrollLabel="episode ratings" describedBy="rating-instructions">
           <div className="rating-slots">
         {ordered.map((row, index) => <button key={row.id} type="button" className="rating-slot" tabIndex={index === current ? 0 : -1}
           ref={(node) => { buttons.current[index] = node; }} aria-pressed={index === current}
@@ -129,7 +136,7 @@ function SeasonEpisodes({ rows }: { rows: Episode[] }) {
           <span className="rating-number" aria-hidden="true">E{index + 1}</span>
         </button>)}
           </div>
-        </div>
+        </ArchiveScrollStrip>
       </div>
     </section>
     <section className="archive-preview" aria-label="Episode preview" aria-live="polite">

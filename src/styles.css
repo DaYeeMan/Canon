@@ -112,14 +112,28 @@ main:has(.journal-header) { padding-block-start: 0; }
 .archive-heading h1 { font-size: clamp(2.375rem, 5vw, 3.25rem); margin-block: 0.12em; }
 .archive-heading .archive-kicker, .detail-intro .archive-kicker { color: var(--accent); }
 .season-count { color: var(--muted); font-size: 0.75rem; margin: 0; }
-.season-strip { display: flex; gap: 6px; max-width: 100%; overflow-x: auto; padding: 6px 3px; margin-block: 0.3rem 0.45rem; }
-.season-strip button {
-  flex: none; max-width: 100%; overflow-wrap: anywhere; font-size: 0.8125rem; font-weight: 750;
-  color: var(--ink); background: var(--paper); border: 1px solid var(--rule); border-radius: 24px;
+.season-navigation { margin-block: 0.65rem 0.85rem; }
+.season-navigation > p { margin: 0; }
+.season-navigation .archive-scroll { border-block-end: 1px solid var(--rule); }
+.season-tabs { display: flex; width: max-content; gap: 2px; }
+.season-tabs button {
+  flex: none; min-width: 44px; padding: 0.4rem 0.6rem; border: 0; border-radius: 0;
+  color: var(--ink); background: none; font-size: 0.8125rem; font-weight: 750;
 }
-.season-strip button[aria-pressed='true'] { color: var(--on); background: var(--action); text-decoration: underline; }
-.season-strip button:focus-visible { outline-offset: 1px; }
-.archive-footer { border-block-start: 1px solid var(--rule); margin-block-start: 1rem; }
+.season-tabs button[aria-pressed='true'] { color: var(--accent); box-shadow: inset 0 -2px var(--accent); }
+.season-tabs button:focus-visible { outline-offset: -4px; }
+.archive-scroll { display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; min-width: 0; }
+.archive-scroll[data-overflow] { grid-template-columns: 44px minmax(0, 1fr) 44px; }
+.archive-scroll-viewport { grid-area: 1 / 1; min-width: 0; overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--bar) transparent; }
+.archive-scroll[data-overflow] .archive-scroll-viewport { grid-column: 2; }
+.archive-scroll-arrow {
+  display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0;
+  color: var(--ink); background: none; font-size: 1.5rem; line-height: 1;
+}
+.archive-scroll-arrow:focus-visible { outline-offset: -3px; }
+.scroll-left { grid-area: 1 / 1; }
+.scroll-right { grid-area: 1 / 3; }
+.archive-footer { display: flex; flex-wrap: wrap; gap: 0 1rem; border-block-start: 1px solid var(--rule); margin-block-start: 1rem; }
 .archive-footer a, .archive-back { display: inline-flex; align-items: center; gap: 0.35rem; min-height: 44px; color: var(--muted); font-size: 0.8125rem; }
 .season-settings { max-width: 32rem; }
 .season-tools { border-block-start: 1px solid var(--rule); margin-block-start: 1rem; }
@@ -140,7 +154,7 @@ main:has(.journal-header) { padding-block-start: 0; }
 .archive-chart h2, .archive-index h2 { font-size: 0.875rem; font-weight: 800; margin: 0; }
 .rating-scale { --plot-height: 79px; display: grid; grid-template-columns: 21px minmax(0, 1fr); gap: 7px; margin-block-start: 10px; }
 .rating-axis { height: var(--plot-height); display: flex; flex-direction: column; justify-content: space-between; line-height: 1; }
-.rating-strip { overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--bar) transparent; padding-block-end: 4px; }
+.rating-strip { padding-block-end: 4px; }
 .rating-slots {
   position: relative; isolation: isolate; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(49px, 1fr);
   gap: 6px; width: max-content; min-width: 100%; padding-inline: 2px;

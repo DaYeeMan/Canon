@@ -41,7 +41,7 @@ it.each(['unchanged', 'different draft', 'newer', 'trashed'] as const)('retries 
 });
 
 it('reads settings and archives as the signed-in owner, and scopes explicit season writes', async () => {
-  const season = { id, name: 'Synthetic season' };
+  const season = { id, name: 'Synthetic season', created_at: '2026-01-01T00:00:00Z' };
   let current: string | null | undefined;
   const writes: string[] = [];
   const fetch: typeof globalThis.fetch = async (input, init) => {
@@ -49,6 +49,7 @@ it('reads settings and archives as the signed-in owner, and scopes explicit seas
     const table = url.pathname.split('/').at(-1);
     const method = init?.method;
     if (method !== 'POST') expect(url.searchParams.get('owner_id')).toBe(`eq.${owner}`);
+    if (table === 'canon_seasons' && method !== 'DELETE') expect(url.searchParams.get('select')).toBe('id,name,created_at');
     if (method === 'GET') {
       if (table === 'canon_journal_settings') return Response.json(current === undefined ? [] : [{ current_season_id: current }]);
       if (table === 'canon_episodes') {

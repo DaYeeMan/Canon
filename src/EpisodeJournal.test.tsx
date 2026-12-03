@@ -9,7 +9,7 @@ import { createLocationStore } from './location';
 const button = (name: string) => screen.getByRole('button', { name });
 const change = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label, { exact: true }), { target: { value } });
 const value = (label: string) => (screen.getByLabelText(label, { exact: true }) as HTMLInputElement).value;
-function setup(hash = '#/', initial: Episode[] = [], initialSeasons: Season[] = [{ id: 's', name: 'Small Hours' }], current: string | null = null) {
+function setup(hash = '#/', initial: Episode[] = [], initialSeasons: Season[] = [{ id: 's', name: 'Small Hours', created_at: '2026-01-01T00:00:00Z' }], current: string | null = null) {
   window.history.replaceState(null, '', `/${hash}`);
   let notify!: (identity: string | null) => void;
   let rows = [...initial];
@@ -18,9 +18,9 @@ function setup(hash = '#/', initial: Episode[] = [], initialSeasons: Season[] = 
   const store: EpisodeStore = {
     load: vi.fn(async () => ({ episodes: [...rows], seasons: [...seasons], currentSeasonId: current })),
     setCurrentSeason: vi.fn(async (id) => { current = id; return id; }),
-    createSeason: vi.fn(async (name) => { const season = { id: 'added', name }; seasons.push(season); return season; }),
+    createSeason: vi.fn(async (name) => { const season = { id: 'added', name, created_at: '2026-03-01T00:00:00Z' }; seasons.push(season); return season; }),
     renameSeason: vi.fn(async (id, name) => {
-      const season = { id, name }; seasons = seasons.map((entry) => entry.id === id ? season : entry); return season;
+      const season = { ...seasons.find((entry) => entry.id === id)!, name }; seasons = seasons.map((entry) => entry.id === id ? season : entry); return season;
     }),
     deleteSeason: vi.fn(async (id) => { seasons = seasons.filter((season) => season.id !== id); return true; }),
     save: vi.fn(async (fields, base) => {
@@ -316,7 +316,7 @@ it('does not put a purged episode back in the active list when an older save ack
 });
 
 const title = (name: string) => screen.findByRole('heading', { name, level: 1 });
-const archiveSeasons = [{ id: 's', name: 'Small Hours' }, { id: 't', name: 'Making Maps' }];
+const archiveSeasons = [{ id: 's', name: 'Small Hours', created_at: '2026-01-01T00:00:00Z' }, { id: 't', name: 'Making Maps', created_at: '2026-02-01T00:00:00Z' }];
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const archiveRow: Episode = { ...original, id: uuid(1), season_id: 's', title: 'Map in the rain', rating: 7,
   synopsis: 'A paper map.', storyline: 'First paragraph.\n\nSecond paragraph.' };
@@ -430,6 +430,7 @@ it('ranks saved ratings across seasons from top navigation, excluding unrated an
   expect(ranked()).toEqual([unassigned, archiveRow].map(({ id }) => `#/episode/${id}`));
   await app.go(`#/episode/${gone.id}`);
   expect(await screen.findByText('Episode not found.')).toBeTruthy();
+  await app.go('#/');
   expect(screen.getByRole('link', { name: 'Trash' })).toBeTruthy();
 });
 
@@ -543,7 +544,7 @@ it('browses named seasons in a button strip without exposing settings controls o
   const app = setup('#/', [archiveRow], archiveSeasons, 's');
   await title('Small Hours');
   const strip = screen.getByRole('group', { name: 'Browse season' });
-  expect(within(strip).getAllByRole('button').map((item) => item.textContent)).toEqual(['Small Hours', 'Making Maps', 'Unassigned']);
+  expect(within(strip).getAllByRole('button').map((item) => item.textContent)).toEqual(['S1', 'S2', 'Unassigned']);
   expect(within(strip).getByRole('button', { name: 'Small Hours', pressed: true })).toBeTruthy();
   expect(strip.compareDocumentPosition(screen.getByRole('group', { name: 'Episode ratings chart' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   fireEvent.click(within(strip).getByRole('button', { name: 'Unassigned' }));
@@ -572,3 +573,84 @@ it('omits the visible chart legend while retaining spoken scores and selectable 
   expect(dash.getAttribute('aria-pressed')).toBe('true');
   expect(dash.querySelector('.rating-dash')?.textContent).toBe('—');
 });
+
+it('numbers flat season tabs by creation instant then ID, retaining their real names', async () => {
+  const created_at = '2026-01-01T10:00:00.000002+01:00';
+  const app = setup('#/', [], [
+    { id: 'b', name: 'Second', created_at },
+    { id: 'a', name: 'First', created_at },
+    { id: '0', name: 'Third', created_at: '2026-01-01T09:00:00.000003Z' },
+  ], 'b');
+  await title('Second');
+  const group = within(screen.getByRole('group', { name: 'Browse season' }));
+  expect(group.getAllByRole('button').map((tab) => tab.textContent)).toEqual(['S1', 'S2', 'S3', 'Unassigned']);
+  expect(group.getByRole('button', { name: 'Second', pressed: true }).title).toBe('Second');
+  fireEvent.click(group.getByRole('button', { name: 'First' }));
+  await title('First');
+  expect(app.store.setCurrentSeason).not.toHaveBeenCalled();
+});
+
+it('links Trash beside Manage seasons in the empty archive, not the top nav', async () => {
+  setup('#/', [], []);
+  await title('Unassigned');
+  expect(within(screen.getByRole('navigation', { name: 'Journal' })).queryByRole('link', { name: 'Trash' })).toBeNull();
+  const link = screen.getByRole('link', { name: 'Trash' });
+  expect(link.closest('footer')).toBe(screen.getByRole('link', { name: 'Manage seasons' }).closest('footer'));
+  fireEvent.click(link);
+  await title('Trash');
+  expect(window.location.hash).toBe('#/trash');
+  fireEvent.click(screen.getByRole('link', { name: 'Back to archive' }));
+  await title('Unassigned');
+});
+
+it.each([['Browse season', 'seasons'], ['Episode ratings chart', 'episode ratings']])(
+  'scrolls %s from outside the strip without selecting or navigating, updating at either edge', async (groupName, label) => {
+    const app = setup('#/', [archiveRow], archiveSeasons, 's');
+    await title('Small Hours');
+    const viewport = screen.getByRole('group', { name: groupName });
+    const frame = viewport.parentElement!;
+    const selected = within(viewport).getByRole('button', { pressed: true });
+    let width = 480;
+    let naturalContentWidth = 450;
+    const resize = () => fireEvent(window, new Event('resize'));
+    const right = `Scroll ${label} right`;
+    const left = `Scroll ${label} left`;
+    Object.defineProperty(frame, 'clientWidth', { get: () => width });
+    Object.defineProperties(viewport, {
+      clientWidth: { get: () => width < naturalContentWidth ? width - 88 : width },
+      scrollWidth: { get: () => Math.max(naturalContentWidth, viewport.clientWidth) },
+    });
+    const scrollBy = vi.fn(({ left: delta }: ScrollToOptions) => {
+      viewport.scrollLeft = Math.min(viewport.scrollWidth - viewport.clientWidth, Math.max(0, viewport.scrollLeft + (delta ?? 0)));
+      fireEvent.scroll(viewport);
+    });
+    Object.defineProperty(viewport, 'scrollBy', { value: scrollBy });
+    resize();
+    expect(screen.queryByRole('button', { name: right })).toBeNull();
+    expect(screen.queryByRole('button', { name: left })).toBeNull();
+    width = 420;
+    resize();
+    expect(screen.queryByRole('button', { name: left })).toBeNull();
+    expect(viewport.contains(button(right))).toBe(false);
+    fireEvent.click(button(right));
+    expect(scrollBy).toHaveBeenCalledWith(expect.objectContaining({ left: expect.any(Number) }));
+    expect(viewport.scrollLeft).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: right })).toBeNull();
+    fireEvent.click(button(left));
+    expect(viewport.scrollLeft).toBe(0);
+    viewport.scrollLeft = 20;
+    fireEvent.scroll(viewport);
+    expect(button(left)).toBeTruthy();
+    expect(button(right)).toBeTruthy();
+    width = 480;
+    resize();
+    expect(screen.queryByRole('button', { name: left })).toBeNull();
+    expect(screen.queryByRole('button', { name: right })).toBeNull();
+    naturalContentWidth = 700;
+    resize();
+    expect(button(right)).toBeTruthy();
+    expect(selected.getAttribute('aria-pressed')).toBe('true');
+    expect(window.location.hash).toBe('#/');
+    expect(app.store.setCurrentSeason).not.toHaveBeenCalled();
+  },
+);

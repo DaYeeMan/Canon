@@ -5,7 +5,7 @@ export type EpisodeFields = Period & { title: string; synopsis: string | null; s
 export type Episode = EpisodeFields & { id: string; version: string; created_at: string; trashed_at: string | null };
 export type EpisodeBase = Pick<Episode, 'id' | 'version' | 'trashed_at'>;
 export type EpisodeCreation = { id: string; version: null };
-export type Season = { id: string; name: string };
+export type Season = { id: string; name: string; created_at: string };
 export type JournalData = { episodes: Episode[]; seasons: Season[]; currentSeasonId: string | null };
 export interface EpisodeStore {
   load(): Promise<JournalData>;
@@ -68,7 +68,7 @@ export function createEpisodeStore(client: SupabaseClient, identity: string): Ep
   return {
     async load() {
       const [episodes, seasons, currentSeasonId] = await Promise.all([
-        list<Episode>('canon_episodes', columns), list<Season>('canon_seasons', 'id,name'), loadCurrentSeason(),
+        list<Episode>('canon_episodes', columns), list<Season>('canon_seasons', 'id,name,created_at'), loadCurrentSeason(),
       ]);
       return { episodes, seasons, currentSeasonId };
     },
@@ -79,12 +79,12 @@ export function createEpisodeStore(client: SupabaseClient, identity: string): Ep
       return data.current_season_id;
     },
     async createSeason(name) {
-      const { data, error } = await seasons().insert({ name, owner_id: identity }).select('id,name').single<Season>();
+      const { data, error } = await seasons().insert({ name, owner_id: identity }).select('id,name,created_at').single<Season>();
       if (error) throw error;
       return data;
     },
     async renameSeason(id, name) {
-      const { data, error } = await seasons().update({ name }).eq('owner_id', identity).eq('id', id).select('id,name').maybeSingle<Season>();
+      const { data, error } = await seasons().update({ name }).eq('owner_id', identity).eq('id', id).select('id,name,created_at').maybeSingle<Season>();
       if (error) throw error;
       return data;
     },
