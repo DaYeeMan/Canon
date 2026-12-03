@@ -1,5 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createPhotoStore, type Photo, type PhotoStore } from './photos';
+import { BackupError, createBackup, type BackupSnapshot } from './backup';
+import { MAX_WEBP } from './backupZip';
 import type { Period } from './periods';
 
 export type EpisodeFields = Period & { title: string; synopsis: string | null; storyline: string | null; season_id: string | null; rating: number | null };
@@ -10,6 +12,7 @@ export type Season = { id: string; name: string; created_at: string };
 export type JournalData = { episodes: Episode[]; seasons: Season[]; currentSeasonId: string | null };
 export interface EpisodeStore {
   photos?: PhotoStore;
+  backup?(signal: AbortSignal): Promise<Uint8Array<ArrayBuffer>>;
   load(): Promise<JournalData>;
   setCurrentSeason(id: string | null): Promise<string | null>;
   createSeason(name: string): Promise<Season>;
@@ -70,6 +73,18 @@ export function createEpisodeStore(client: SupabaseClient, identity: string): Ep
   }
   return {
     photos,
+    backup(signal) {
+      return createBackup(async (signal) => {
+        const { data, error } = await client.rpc('canon_backup_snapshot').abortSignal(signal);
+        if (error?.code === '22023') throw new BackupError('This journal exceeds the Canon ZIP v1 limits. No ZIP was downloaded.');
+        if (error || !data) throw new Error('Backup snapshot unavailable');
+        return data as unknown as BackupSnapshot;
+      }, async (episode, photo, variant, signal) => {
+        const file = await photos.download(`${identity}/${episode}/${photo}/${variant}.webp`, signal);
+        if (file.size > MAX_WEBP) throw new BackupError('A stored photo exceeds the backup size limit. No ZIP was downloaded.');
+        return new Uint8Array(await file.arrayBuffer());
+      }, signal);
+    },
     async load() {
       const [episodes, seasons, currentSeasonId] = await Promise.all([
         list<Episode>('canon_episodes', columns), list<Season>('canon_seasons', 'id,name,created_at'), loadCurrentSeason(),
