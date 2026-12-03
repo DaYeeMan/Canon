@@ -6,34 +6,61 @@ import { periodLabel } from './periods';
 export type SeasonAction = { kind: 'current'; id: string | null } | { kind: 'create'; name: string } |
   { kind: 'rename'; id: string; name: string } | { kind: 'delete'; id: string };
 
-export function SeasonBrowser({ data, rows, season, browse, manage, pending, error }: {
-  data: JournalData; rows: Episode[]; season: Season | undefined; browse: (id: string | null) => void;
-  manage: (action: SeasonAction) => Promise<boolean>; pending: boolean; error: string;
+export function SeasonBrowser({ data, rows, season, browse, manageHref }: {
+  data: JournalData; rows: Episode[]; season: Season | undefined; browse: (id: string | null) => void; manageHref: string;
 }) {
   const id = season?.id ?? null;
   const episodes = rows.filter((row) => row.season_id === id);
   const isCurrent = id !== null && id === data.currentSeasonId;
   return <>
     <div className="archive-heading">
-      <div><p className="archive-kicker">{isCurrent ? 'Current season' : 'Archive index'}</p>
-        <h1>{season?.name ?? 'Unassigned'}</h1><p className="season-count">{episodes.length} {episodes.length === 1 ? 'episode' : 'episodes'}</p></div>
-      <label>Browse season<select value={id ?? ''} onChange={(event) => browse(event.target.value || null)}>
-        <option value="">Unassigned</option>
-        {data.seasons.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
-      </select></label>
+      <p className="archive-kicker">{isCurrent ? 'Current season' : 'Archive index'}</p>
+      <h1>{season?.name ?? 'Unassigned'}</h1><p className="season-count">{episodes.length} {episodes.length === 1 ? 'episode' : 'episodes'}</p>
     </div>
-    <div className="season-tools">
-      {!isCurrent && (id !== null || data.currentSeasonId !== null) && <button className="text-button" disabled={pending}
-        onClick={() => void manage({ kind: 'current', id })}>{id ? 'Make current season' : 'Clear current season'}</button>}
-      <details><summary>Manage seasons</summary>
-        <SeasonForm label="New season name" button="Create season" pending={pending} submit={(name) => manage({ kind: 'create', name })} />
-        {season && <SeasonManagement key={season.id} season={season} isCurrent={isCurrent} pending={pending} manage={manage}
-          nonempty={data.episodes.some((row) => row.season_id === season.id)} />}
-      </details>
-      {error && <p role="alert">{error}</p>}
+    <div className="season-strip" role="group" aria-label="Browse season">
+      {[...data.seasons, { id: null, name: 'Unassigned' }].map((entry) => <button key={entry.id ?? ''}
+        type="button" aria-pressed={id === entry.id} onClick={() => browse(entry.id)}>{entry.name}</button>)}
     </div>
     <SeasonEpisodes key={id ?? ''} rows={episodes} />
+    <footer className="archive-footer"><a href={manageHref}>Manage seasons</a></footer>
   </>;
+}
+
+export function SeasonsSettings({ data, initialSeason, manage, pending, error, backHref }: {
+  data: JournalData; initialSeason: Season | undefined; manage: (action: SeasonAction) => Promise<boolean>;
+  pending: boolean; error: string; backHref: string;
+}) {
+  const [selected, setSelected] = useState(initialSeason?.id ?? '');
+  const season = data.seasons.find(({ id }) => id === selected);
+  const current = data.seasons.find(({ id }) => id === data.currentSeasonId);
+  const isCurrent = !!season && season.id === current?.id;
+  return <section className="season-settings">
+    <a className="archive-back" href={backHref}><span aria-hidden="true">←</span> Back to archive</a>
+    <h1>Manage seasons</h1>
+    <p>Current season: {current?.name ?? 'None'}</p>
+    {current && <button className="text-button" disabled={pending}
+      onClick={() => void manage({ kind: 'current', id: null })}>Clear current season</button>}
+    {error && <p role="alert">{error}</p>}
+    <section className="season-tools" aria-labelledby="season-create-heading">
+      <h2 id="season-create-heading">Create a season</h2>
+      <SeasonForm label="New season name" button="Create season" pending={pending} submit={(name) => manage({ kind: 'create', name })} />
+    </section>
+    <section className="season-tools" aria-labelledby="season-edit-heading">
+      <h2 id="season-edit-heading">Existing seasons</h2>
+      {data.seasons.length === 0 ? <p>No named seasons yet.</p> : <label>Season to manage
+        <select value={season?.id ?? ''} disabled={pending} onChange={(event) => setSelected(event.target.value)}>
+          <option value="">Choose a season</option>
+          {data.seasons.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
+        </select>
+      </label>}
+      {season && <>
+        {!isCurrent && <button className="text-button" disabled={pending}
+          onClick={() => void manage({ kind: 'current', id: season.id })}>Make current season</button>}
+        <SeasonManagement key={season.id} season={season} isCurrent={isCurrent} pending={pending} manage={manage}
+          nonempty={data.episodes.some((row) => row.season_id === season.id)} />
+      </>}
+    </section>
+  </section>;
 }
 
 function SeasonForm({ label, button, initial, submit, pending }: {
@@ -60,7 +87,7 @@ function SeasonManagement({ season, isCurrent, pending, manage, nonempty }: {
     <SeasonForm key={season.name} label="Season name" button="Rename season" initial={season.name} pending={pending}
       submit={(name) => manage({ kind: 'rename', id: season.id, name })} />
     {nonempty ? <p>Move or permanently remove its episodes (including Trash) before deleting this season.</p> : isCurrent ?
-      <p>Choose a different current season, or clear it under Unassigned, before deleting this season.</p> :
+      <p>Choose a different current season, or clear it above, before deleting this season.</p> :
       confirm ? <div className="delete-confirm" role="group" aria-label="Confirm season deletion">
         <p>Permanently delete the empty season “{season.name}”?</p>
         <div className="episode-actions"><button onClick={() => setConfirm(false)}>Cancel</button>
@@ -80,7 +107,7 @@ function SeasonEpisodes({ rows }: { rows: Episode[] }) {
   const preview = ordered[current];
   return <>
     <section className="archive-chart" aria-labelledby="rating-heading">
-      <div className="rating-heading"><h2 id="rating-heading">Episode ratings</h2><span className="archive-kicker">Out of 10 · — Not rated</span></div>
+      <h2 id="rating-heading">Episode ratings</h2>
       <p className="archive-sr" id="rating-instructions">Select an episode to preview it. Scroll for more, or use the arrow keys in the chart.</p>
       <div className="rating-scale">
         <div className="rating-axis" aria-hidden="true"><span>10</span><span>5</span><span>0</span></div>

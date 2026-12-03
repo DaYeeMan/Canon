@@ -53,11 +53,24 @@ export function coverageFor(period: Period, season: string | null, id: string | 
     dates: union.map((range) => ({ start: iso(range.start), end: iso(range.end) })) };
 }
 
+const monthName = new Intl.DateTimeFormat('en-US', { month: 'long', timeZone: 'UTC' });
+const monthOf = (date: string) => monthName.format(new Date(`${date}T00:00:00Z`));
+const dayOf = (date: string) => Number(date.slice(8));
+const yearOf = (date: string) => Number(date.slice(0, 4));
+
 export function periodLabel(period: Period) {
   const { period_kind: kind, period_start: start, period_end: end } = period;
   if (!start || !end) return 'Undated';
-  if (kind === 'month') return new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${start}T00:00:00Z`));
+  if (kind === 'month') return `${monthOf(start)} ${yearOf(start)}`;
   return dateRange(start, end);
 }
 
-export const dateRange = (start: string, end: string) => start === end ? start : `${start} – ${end}`;
+// Also used for covered civil dates; that UI always describes actual days, not month precision.
+export function dateRange(start: string, end: string) {
+  const first = `${monthOf(start)} ${dayOf(start)}`;
+  const year = yearOf(start);
+  if (start === end) return `${first}, ${year}`;
+  if (start.slice(0, 7) === end.slice(0, 7)) return `${first}–${dayOf(end)}, ${year}`;
+  const last = `${monthOf(end)} ${dayOf(end)}, ${yearOf(end)}`;
+  return `${first}${year === yearOf(end) ? '' : `, ${year}`} – ${last}`;
+}

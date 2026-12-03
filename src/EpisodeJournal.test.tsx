@@ -325,11 +325,15 @@ const date = (period_start: string) => ({ period_kind: 'day' as const, period_st
 it('persists only explicit current-season choices across mounts, including after backfilling and moving a rated episode', async () => {
   const app = setup('#/', [archiveRow], archiveSeasons, 't');
   await title('Making Maps');
-  change('Browse season', 's');
+  fireEvent.click(button('Small Hours'));
   await title('Small Hours');
   expect(app.store.setCurrentSeason).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('link', { name: 'Manage seasons' }));
+  await title('Manage seasons');
   fireEvent.click(button('Make current season'));
   await screen.findByText('Current season saved.');
+  fireEvent.click(screen.getByRole('link', { name: 'Back to archive' }));
+  await title('Small Hours');
   const link = `#/episode/${archiveRow.id}`;
   fireEvent.click(screen.getByRole('link', { name: archiveRow.title }));
   await title(archiveRow.title);
@@ -347,7 +351,7 @@ it('persists only explicit current-season choices across mounts, including after
   await screen.findByText('Saved.');
   await app.go('#/');
   await title('Small Hours');
-  change('Browse season', 't');
+  fireEvent.click(button('Making Maps'));
   expect(screen.getByRole('link', { name: archiveRow.title }).getAttribute('href')).toBe(link);
   expect(app.store.setCurrentSeason).toHaveBeenCalledExactlyOnceWith('s');
   app.view.unmount();
@@ -358,7 +362,7 @@ it('persists only explicit current-season choices across mounts, including after
   await title(archiveRow.title);
   expect(screen.getByText('A paper map.')).toBeTruthy();
   expect(screen.getByText(/First paragraph/).textContent).toBe(archiveRow.storyline);
-  expect(screen.getByText('2025-12-02')).toBeTruthy();
+  expect(screen.getByText('December 2, 2025')).toBeTruthy();
   expect(screen.getByText('9/10')).toBeTruthy();
   expect(screen.getByText('Making Maps')).toBeTruthy();
   await app.identity(null);
@@ -432,20 +436,24 @@ it('ranks saved ratings across seasons from top navigation, excluding unrated an
 it('manages named seasons without automatically choosing one, and will not delete a season containing even a trashed episode', async () => {
   const app = setup('#/', [{ ...archiveRow, trashed_at: '2026-01-01' }], archiveSeasons, 's');
   await title('Small Hours');
-  fireEvent.click(screen.getByText('Manage seasons'));
+  fireEvent.click(screen.getByRole('link', { name: 'Manage seasons' }));
+  await title('Manage seasons');
   expect(screen.getByText('Move or permanently remove its episodes (including Trash) before deleting this season.')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Delete empty season' })).toBeNull();
   change('New season name', 'New chapter');
   fireEvent.click(button('Create season'));
   await screen.findByText('Season created.');
-  change('Browse season', 'added');
-  await title('New chapter');
+  change('Season to manage', 'added');
+  expect(value('Season name')).toBe('New chapter');
   change('Season name', 'New title');
   fireEvent.click(button('Rename season'));
-  await title('New title');
+  await screen.findByDisplayValue('New title');
   fireEvent.click(button('Delete empty season'));
   expect(app.store.deleteSeason).not.toHaveBeenCalled();
   fireEvent.click(button('Confirm season deletion'));
+  await screen.findByText('Season deleted.');
+  expect(value('Season to manage')).toBe('');
+  fireEvent.click(screen.getByRole('link', { name: 'Back to archive' }));
   await title('Small Hours');
   expect(app.store.deleteSeason).toHaveBeenCalledExactlyOnceWith('added');
   expect(app.store.setCurrentSeason).not.toHaveBeenCalled();
@@ -477,8 +485,9 @@ it('recovers a draft after its selected season is deleted and saves in the displ
   change('Day', '2026-05-01');
   const snapshot = localStorage.getItem(draftKey('first'));
   await app.go('#/');
-  change('Browse season', 's');
-  fireEvent.click(screen.getByText('Manage seasons'));
+  fireEvent.click(button('Small Hours'));
+  fireEvent.click(screen.getByRole('link', { name: 'Manage seasons' }));
+  await title('Manage seasons');
   fireEvent.click(button('Delete empty season'));
   fireEvent.click(button('Confirm season deletion'));
   await screen.findByText('Season deleted.');
@@ -519,13 +528,47 @@ it('refreshes after a selected season is deleted while the editor is open, witho
 it('returns from episode detail to the browsed archive without changing the current season', async () => {
   const app = setup('#/', [archiveRow], archiveSeasons, 't');
   await title('Making Maps');
-  change('Browse season', 's');
+  fireEvent.click(button('Small Hours'));
   fireEvent.click(screen.getByRole('link', { name: archiveRow.title }));
   await title(archiveRow.title);
   const back = screen.getByRole('link', { name: 'Back to archive' });
   expect(back.getAttribute('href')).toBe('#/');
   fireEvent.click(back);
   await title('Small Hours');
-  expect(value('Browse season')).toBe('s');
+  expect(screen.getByRole('button', { name: 'Small Hours', pressed: true })).toBeTruthy();
   expect(app.store.setCurrentSeason).not.toHaveBeenCalled();
+});
+
+it('browses named seasons in a button strip without exposing settings controls on Home', async () => {
+  const app = setup('#/', [archiveRow], archiveSeasons, 's');
+  await title('Small Hours');
+  const strip = screen.getByRole('group', { name: 'Browse season' });
+  expect(within(strip).getAllByRole('button').map((item) => item.textContent)).toEqual(['Small Hours', 'Making Maps', 'Unassigned']);
+  expect(within(strip).getByRole('button', { name: 'Small Hours', pressed: true })).toBeTruthy();
+  expect(strip.compareDocumentPosition(screen.getByRole('group', { name: 'Episode ratings chart' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  fireEvent.click(within(strip).getByRole('button', { name: 'Unassigned' }));
+  await title('Unassigned');
+  expect(within(strip).getByRole('button', { name: 'Unassigned', pressed: true })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Clear current season' })).toBeNull();
+  expect(screen.queryByLabelText('New season name')).toBeNull();
+  expect(app.store.setCurrentSeason).not.toHaveBeenCalled();
+  const manage = screen.getByRole('link', { name: 'Manage seasons' });
+  expect(manage.getAttribute('href')).toBe('#/seasons');
+  fireEvent.click(manage);
+  await title('Manage seasons');
+  fireEvent.click(button('Clear current season'));
+  await screen.findByText('Current season cleared.');
+  expect(app.store.setCurrentSeason).toHaveBeenCalledExactlyOnceWith(null);
+});
+
+it('omits the visible chart legend while retaining spoken scores and selectable unrated slots', async () => {
+  setup('#/', [archiveRow, { ...archiveRow, id: uuid(2), title: 'Unrated example', rating: null }], archiveSeasons, 's');
+  await title('Small Hours');
+  expect(screen.queryByText(/out of 10.*not rated/i)).toBeNull();
+  const chart = screen.getByRole('group', { name: 'Episode ratings chart' });
+  expect(within(chart).getByRole('button', { name: /7\/10/, pressed: true })).toBeTruthy();
+  const dash = within(chart).getByRole('button', { name: /Unrated example, Not rated/ });
+  fireEvent.click(dash);
+  expect(dash.getAttribute('aria-pressed')).toBe('true');
+  expect(dash.querySelector('.rating-dash')?.textContent).toBe('—');
 });

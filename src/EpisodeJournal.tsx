@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { PhotoDeletionBlocked, SeasonInUse, type Episode, type EpisodeStore, type JournalData } from './episodes';
 import { episodeHref, episodeRoot } from './archive';
-import { EpisodeDetail, SeasonBrowser, TopRated, type SeasonAction } from './SeasonBrowser';
+import { EpisodeDetail, SeasonBrowser, SeasonsSettings, TopRated, type SeasonAction } from './SeasonBrowser';
 import { EpisodeEditor } from './EpisodeEditor';
 import { periodLabel } from './periods';
 import { episodeWasPurged, reconcilePurgedDrafts } from './episodeDrafts';
 
 const home = '#/';
+const seasonsRoute = '#/seasons';
 const trash = '#/trash';
 const edit = '#/edit/';
 const topRated = '#/top-rated';
@@ -117,7 +118,8 @@ export function EpisodeJournal({ store, scope, hash, signOut }: { store: Episode
   const inTrash = hash === trash;
   const detailId = hash.startsWith(episodeRoot) ? hash.slice(episodeRoot.length) : null;
   const ranking = hash === topRated;
-  const inHome = !editing && !inTrash && detailId === null && !ranking;
+  const managingSeasons = hash === seasonsRoute;
+  const inHome = !editing && !inTrash && detailId === null && !ranking && !managingSeasons;
   const season = data?.seasons.find(({ id }) => id === browsing) ??
     (browsing === null ? undefined : data?.seasons.find(({ id }) => id === data.currentSeasonId));
   const rows = data?.episodes.filter((row) => !!row.trashed_at === inTrash && !purgedIds.has(row.id) && !episodeWasPurged(scope, row.id)) ?? [];
@@ -163,7 +165,8 @@ export function EpisodeJournal({ store, scope, hash, signOut }: { store: Episode
       </ul>}
     </> : detailId !== null ? <EpisodeDetail row={rows.find((row) => row.id === detailId)} seasons={data.seasons} editHref={edit + detailId} backHref={home} /> :
       ranking ? <TopRated rows={rows} seasons={data.seasons} /> :
-        <SeasonBrowser data={data} rows={rows} season={season} browse={(next) => { setSeasonError(''); setBrowsing(next); }}
-          manage={manageSeason} pending={seasonPending} error={seasonError} />)}
+      managingSeasons ? <SeasonsSettings data={data} initialSeason={season} manage={manageSeason} pending={seasonPending}
+        error={seasonError} backHref={home} /> :
+        <SeasonBrowser data={data} rows={rows} season={season} browse={setBrowsing} manageHref={seasonsRoute} />)}
   </section>;
 }

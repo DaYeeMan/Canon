@@ -22,7 +22,6 @@
   --action: #304235;
   --on: #fffdf8;
   --bar: #cfcbc0;
-  --selected: #eedfd5;
   --editorial: Newsreader, Georgia, serif;
   --mono: 'IBM Plex Mono', ui-monospace, monospace;
   font-family: Manrope, system-ui, sans-serif;
@@ -109,31 +108,36 @@ main:has(.journal-header) { padding-block-start: 0; }
 }
 .journal-new > :first-child { font-size: 1.18rem; line-height: 1; }
 .journal-signout { background: none; padding: 0; border: 0; white-space: nowrap; }
-.archive-heading, .season-tools form { display: flex; flex-wrap: wrap; align-items: end; gap: 0.5rem 1.15rem; }
-.archive-heading { justify-content: space-between; padding-block: 0.7rem 0.15rem; }
-.archive-heading > * { min-width: 0; max-width: 100%; }
+.archive-heading { padding-block: 0.7rem 0.15rem; }
 .archive-heading h1 { font-size: clamp(2.375rem, 5vw, 3.25rem); margin-block: 0.12em; }
 .archive-heading .archive-kicker, .detail-intro .archive-kicker { color: var(--accent); }
 .season-count { color: var(--muted); font-size: 0.75rem; margin: 0; }
-.archive-heading label, .season-tools label { display: grid; gap: 0.22rem; font-size: 0.75rem; font-weight: 750; min-width: 0; }
-.archive-heading select, .season-tools input {
+.season-strip { display: flex; gap: 6px; max-width: 100%; overflow-x: auto; padding: 6px 3px; margin-block: 0.3rem 0.45rem; }
+.season-strip button {
+  flex: none; max-width: 100%; overflow-wrap: anywhere; font-size: 0.8125rem; font-weight: 750;
+  color: var(--ink); background: var(--paper); border: 1px solid var(--rule); border-radius: 24px;
+}
+.season-strip button[aria-pressed='true'] { color: var(--on); background: var(--action); text-decoration: underline; }
+.season-strip button:focus-visible { outline-offset: 1px; }
+.archive-footer { border-block-start: 1px solid var(--rule); margin-block-start: 1rem; }
+.archive-footer a, .archive-back { display: inline-flex; align-items: center; gap: 0.35rem; min-height: 44px; color: var(--muted); font-size: 0.8125rem; }
+.season-settings { max-width: 32rem; }
+.season-tools { border-block-start: 1px solid var(--rule); margin-block-start: 1rem; }
+.season-tools h2 { font-size: 1rem; }
+.season-tools form { display: flex; flex-wrap: wrap; align-items: end; gap: 0.5rem 1.15rem; margin-block: 0.5rem; }
+.season-tools label { display: grid; gap: 0.22rem; width: fit-content; max-width: 100%; font-size: 0.8125rem; font-weight: 750; }
+.season-tools :is(select, input) {
   min-height: 44px; max-width: 100%; border: 1px solid var(--rule); border-radius: 3px;
   padding: 0.4rem 0.6rem; background: var(--paper); color: var(--ink); font: inherit;
 }
-.archive-heading select:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-.season-tools { display: flex; align-items: start; flex-wrap: wrap; gap: 0 1rem; margin-block: 0.15rem 0.25rem; font-size: 0.75rem; }
-.season-tools .text-button { font-weight: 750; }
-.season-tools summary { display: list-item; cursor: pointer; width: fit-content; min-height: 44px; padding-block: 12px; color: var(--muted); font-weight: 750; }
-.season-tools details[open] { padding: 0 0.75rem 0.75rem; background: var(--panel); border: 1px solid var(--rule); }
-.season-tools form { margin-block: 0.5rem; }
+.season-tools select:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .archive-kicker, .rating-number, .rating-axis, .row-number {
   font: 500 0.6875rem/1.4 var(--mono); letter-spacing: 0.055em; color: var(--muted);
 }
 .archive-kicker { text-transform: uppercase; }
 .archive-sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .archive-chart { min-width: 0; border-block-start: 1px solid var(--rule); padding-block-start: 0.6rem; }
-.rating-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
-.rating-heading h2, .archive-index h2 { font-size: 0.875rem; font-weight: 800; margin: 0; }
+.archive-chart h2, .archive-index h2 { font-size: 0.875rem; font-weight: 800; margin: 0; }
 .rating-scale { --plot-height: 79px; display: grid; grid-template-columns: 21px minmax(0, 1fr); gap: 7px; margin-block-start: 10px; }
 .rating-axis { height: var(--plot-height); display: flex; flex-direction: column; justify-content: space-between; line-height: 1; }
 .rating-strip { overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--bar) transparent; padding-block-end: 4px; }
@@ -146,7 +150,7 @@ main:has(.journal-header) { padding-block-start: 0; }
   background: repeating-linear-gradient(to bottom, var(--rule) 0 1px, transparent 1px 50%);
   border-block-end: 1px solid var(--rule); pointer-events: none;
 }
-.rating-slot { justify-self: stretch; display: flex; flex-direction: column; align-items: stretch; padding: 0; border: 0; background: none; color: var(--muted); }
+.rating-slot { justify-self: stretch; display: flex; flex-direction: column; align-items: stretch; padding: 0; border: 0; background: none; color: var(--muted); -webkit-tap-highlight-color: transparent; }
 .rating-track { height: var(--plot-height); display: flex; align-items: end; justify-content: center; }
 .rating-bar {
   position: relative; width: 82%; display: flex; justify-content: center;
@@ -157,9 +161,10 @@ main:has(.journal-header) { padding-block-start: 0; }
 .rating-number { line-height: 26px; }
 .rating-dash { font-size: 1rem; line-height: 1; }
 .rating-slot[aria-pressed='true'] .rating-bar { background: var(--accent); color: var(--on); }
-.rating-slot[aria-pressed='true'] .rating-number { color: var(--accent); text-decoration: underline 2px; text-underline-offset: 4px; }
-.rating-slot[aria-pressed='true'] .rating-dash { color: var(--accent); background: var(--selected); padding-inline: 12px; }
-.rating-slot:focus-visible { outline-offset: -2px; }
+.rating-slot[aria-pressed='true'] .rating-dash { color: var(--accent); }
+.rating-slot:focus-visible { outline: none; }
+.rating-slot:focus-visible .rating-bar { outline: 2px solid currentColor; outline-offset: -3px; }
+.rating-slot:focus-visible .rating-dash { outline: 2px solid var(--ink); outline-offset: 1px; }
 .archive-preview { margin-block: 6px 14px; }
 .archive-preview-link, .archive-rows a { display: grid; align-items: center; color: var(--ink); text-decoration: none; }
 .archive-preview-link {

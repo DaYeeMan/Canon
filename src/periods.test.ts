@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { periodFor, coverageFor } from './periods';
+import { periodFor, coverageFor, periodLabel, dateRange } from './periods';
 
 it('resolves optional periods to inclusive civil dates, including Sunday and leap February', () => {
   expect(periodFor('undated', '', '')).toEqual({ period_kind: 'undated', period_start: null, period_end: null });
@@ -22,4 +22,14 @@ it('clips and unions overlapping days, ignoring other seasons, self, and Trash',
   expect(coverageFor(period, null, null, rows)).toMatchObject({ covered: 7, total: 7, titles: ['unassigned'] });
   expect(coverageFor(periodFor('month', '2026-03', '')!, 's', 'self', rows)).toMatchObject({ covered: 13, total: 31 });
   expect(coverageFor(periodFor('day', '2026-03-12', '')!, 's', 'self', rows)).toMatchObject({ covered: 1, total: 1, titles: ['middle'] });
+});
+
+it('formats civil periods in en-US without flattening month precision or redundant date parts', () => {
+  expect(periodLabel(periodFor('day', '2026-03-17', '')!)).toBe('March 17, 2026');
+  expect(periodLabel(periodFor('custom', '2026-03-17', '2026-03-23')!)).toBe('March 17–23, 2026');
+  expect(periodLabel(periodFor('week', '2026-03-17', '')!)).toBe('March 16–22, 2026');
+  expect(periodLabel(periodFor('month', '2026-03', '')!)).toBe('March 2026');
+  expect(periodLabel(periodFor('undated', '', '')!)).toBe('Undated');
+  expect(dateRange('2026-03-28', '2026-04-03')).toBe('March 28 – April 3, 2026');
+  expect(dateRange('2026-12-30', '2027-01-02')).toBe('December 30, 2026 – January 2, 2027');
 });
