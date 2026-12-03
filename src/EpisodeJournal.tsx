@@ -4,6 +4,7 @@ import { episodeHref, episodeRoot } from './archive';
 import { EpisodeDetail, SeasonBrowser, SeasonsSettings, TopRated, type SeasonAction } from './SeasonBrowser';
 import { EpisodeEditor } from './EpisodeEditor';
 import { EpisodePhotos, PhotoStoreContext } from './EpisodePhotos';
+import { BackupView } from './BackupView';
 import { periodLabel } from './periods';
 import { episodeWasPurged, reconcilePurgedDrafts } from './episodeDrafts';
 
@@ -11,6 +12,7 @@ const home = '#/';
 const seasonsRoute = '#/seasons';
 const trash = '#/trash';
 const edit = '#/edit/';
+const backupRoute = '#/backup';
 const topRated = '#/top-rated';
 
 export function EpisodeJournal({ store, scope, hash, signOut }: { store: EpisodeStore; scope: string; hash: string; signOut: () => Promise<void> }) {
@@ -122,7 +124,8 @@ export function EpisodeJournal({ store, scope, hash, signOut }: { store: Episode
   const gallery = detailSurface === 'photos' && extra === undefined;
   const ranking = hash === topRated;
   const managingSeasons = hash === seasonsRoute;
-  const inHome = !editing && !inTrash && detailId === null && !ranking && !managingSeasons;
+  const inBackup = hash === backupRoute && !!store.backup;
+  const inHome = !editing && !inTrash && detailId === null && !ranking && !managingSeasons && !inBackup;
   const season = data?.seasons.find(({ id }) => id === browsing) ??
     (browsing === null ? undefined : data?.seasons.find(({ id }) => id === data.currentSeasonId));
   const rows = data?.episodes.filter((row) => !!row.trashed_at === inTrash && !purgedIds.has(row.id) && !episodeWasPurged(scope, row.id)) ?? [];
@@ -141,8 +144,9 @@ export function EpisodeJournal({ store, scope, hash, signOut }: { store: Episode
     </header>
     {notice && <p role="status">{notice}</p>}
     {inTrash && error && <p role="alert">{error}</p>}
-    {!data && (failed ? <><p role="alert">Could not load the journal.</p><button onClick={retry}>Retry</button></> : <p role="status">Loading journal…</p>)}
-    {data && (editing ? <EpisodeEditor key={hash} id={id} scope={scope} data={data} store={store} refresh={refresh} purgedIds={purgedIds} onCurrent={apply}
+    {!inBackup && !data && (failed ? <><p role="alert">Could not load the journal.</p><button onClick={retry}>Retry</button></> : <p role="status">Loading journal…</p>)}
+    {inBackup && store.backup && <BackupView backup={store.backup} />}
+    {!inBackup && data && (editing ? <EpisodeEditor key={hash} id={id} scope={scope} data={data} store={store} refresh={refresh} purgedIds={purgedIds} onCurrent={apply}
       onSaved={(row, message, navigate, expectedVersion) => {
         if (episodeWasPurged(scope, row.id)) return;
         apply(row, expectedVersion);
@@ -174,6 +178,6 @@ export function EpisodeJournal({ store, scope, hash, signOut }: { store: Episode
       ranking ? <TopRated rows={rows} seasons={data.seasons} /> :
       managingSeasons ? <SeasonsSettings data={data} initialSeason={season} manage={manageSeason} pending={seasonPending}
         error={seasonError} backHref={home} /> :
-        <SeasonBrowser data={data} rows={rows} season={season} browse={setBrowsing} manageHref={seasonsRoute} trashHref={trash} />)}
+        <SeasonBrowser data={data} rows={rows} season={season} browse={setBrowsing} manageHref={seasonsRoute} trashHref={trash} backupHref={store.backup ? backupRoute : undefined} />)}
   </section></PhotoStoreContext.Provider>;
 }

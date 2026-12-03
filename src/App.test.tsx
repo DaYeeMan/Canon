@@ -22,6 +22,7 @@ const identity = (signedIn: boolean) => signedIn ? 'test-owner' : null;
 function setup(path = '/', signedIn: boolean | null = false) {
   window.history.replaceState(null, '', path);
   let listener: (value: string | null) => void;
+  const backup = vi.fn().mockRejectedValue(new Error('upstream private detail'));
   const auth = {
     subscribe: vi.fn<CanonAuth['subscribe']>((notify) => {
       listener = notify;
@@ -29,7 +30,7 @@ function setup(path = '/', signedIn: boolean | null = false) {
       return () => {};
     }),
     journal: vi.fn<CanonAuth['journal']>(() => ({
-      load: async () => ({ episodes: [row], seasons: [], currentSeasonId: null }), save: vi.fn(), move: vi.fn(), purge: vi.fn(),
+      backup, load: async () => ({ episodes: [row], seasons: [], currentSeasonId: null }), save: vi.fn(), move: vi.fn(), purge: vi.fn(),
       setCurrentSeason: vi.fn(), createSeason: vi.fn(), renameSeason: vi.fn(), deleteSeason: vi.fn(),
     })),
     signIn: vi.fn<CanonAuth['signIn']>(async () => listener(identity(true))),
@@ -38,7 +39,7 @@ function setup(path = '/', signedIn: boolean | null = false) {
     verifyRecovery: vi.fn<CanonAuth['verifyRecovery']>(),
   };
   render(<StrictMode><App auth={auth} location={createLocationStore()} /></StrictMode>);
-  return { auth, session: (value: boolean) => act(() => listener(identity(value))) };
+  return { auth, backup, session: (value: boolean) => act(() => listener(identity(value))) };
 }
 
 beforeEach(() => window.history.replaceState(null, '', '/'));
@@ -93,6 +94,21 @@ describe('journal session gate', () => {
     expect(screen.getByRole('alert').textContent).toMatch(/could not sign in/i);
     expect(screen.queryByText('private diagnostic')).toBeNull();
     hideJournal();
+  });
+
+  it('gates the backup deep link, starts export explicitly, and hides it when the session is lost', async () => {
+    const { session, backup } = setup('/#/backup', null);
+    expect(screen.queryByRole('button', { name: 'Download backup ZIP' })).toBeNull();
+    session(true);
+    const download = await screen.findByRole('button', { name: 'Download backup ZIP' });
+    expect(backup).not.toHaveBeenCalled();
+    fireEvent.click(download);
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).not.toContain('upstream private detail');
+    expect(backup).toHaveBeenCalledOnce();
+    session(false);
+    expect(heading('Sign in')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Download backup ZIP' })).toBeNull();
   });
 
   it('keeps an authenticated not-found editor route usable', async () => {

@@ -9,8 +9,8 @@ import { ArchiveScrollStrip } from './ArchiveScrollStrip';
 export type SeasonAction = { kind: 'current'; id: string | null } | { kind: 'create'; name: string } |
   { kind: 'rename'; id: string; name: string } | { kind: 'delete'; id: string };
 
-export function SeasonBrowser({ data, rows, season, browse, manageHref, trashHref }: {
-  data: JournalData; rows: Episode[]; season: Season | undefined; browse: (id: string | null) => void; manageHref: string; trashHref: string;
+export function SeasonBrowser({ data, rows, season, browse, manageHref, trashHref, backupHref }: {
+  data: JournalData; rows: Episode[]; season: Season | undefined; browse: (id: string | null) => void; manageHref: string; trashHref: string; backupHref?: string;
 }) {
   const id = season?.id ?? null;
   const seasons = orderSeasons(data.seasons);
@@ -29,7 +29,7 @@ export function SeasonBrowser({ data, rows, season, browse, manageHref, trashHre
       </ArchiveScrollStrip>
     </div>
     <SeasonEpisodes key={id ?? ''} rows={episodes} ordinal={ordinal} />
-    <footer className="archive-footer"><a href={manageHref}>Manage seasons</a><a href={trashHref}>Trash</a></footer>
+    <footer className="archive-footer"><a href={manageHref}>Manage seasons</a><a href={trashHref}>Trash</a>{backupHref && <a href={backupHref}>Backup</a>}</footer>
   </>;
 }
 
