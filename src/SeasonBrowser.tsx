@@ -233,7 +233,7 @@ export function EpisodeDetail({ row, seasons, editHref, backHref }: {
         <h2 className="archive-kicker" id="story-heading">Storyline</h2>
         <div className="detail-storyline">{row.storyline}</div>
       </section>}
-      <EpisodePhotos photos={row.photos ?? []} episodeHref={episodeHref(row)} gallery={false} />
+      <EpisodePhotos photos={row.photos ?? []} episodeHref={episodeHref(row)} episodeTitle={row.title} gallery={false} />
     </article>}
   </section>;
 }

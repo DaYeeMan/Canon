@@ -169,7 +169,7 @@ export function EpisodeJournal({ store, scope, hash, signOut }: { store: Episode
         </li>)}
       </ul>}
     </> : detailId !== null ?
-      gallery && detail ? <EpisodePhotos key={hash} photos={detail.photos ?? []} episodeHref={episodeHref(detail)} gallery /> :
+      gallery && detail ? <EpisodePhotos key={hash} photos={detail.photos ?? []} episodeHref={episodeHref(detail)} episodeTitle={detail.title} gallery /> :
         <EpisodeDetail key={hash} row={detail} seasons={data.seasons} editHref={edit + detailId} backHref={home} /> :
       ranking ? <TopRated rows={rows} seasons={data.seasons} /> :
       managingSeasons ? <SeasonsSettings data={data} initialSeason={season} manage={manageSeason} pending={seasonPending}
