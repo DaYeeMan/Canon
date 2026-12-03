@@ -2,6 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { CanonAuth } from './auth';
 import { requestRoute, resetRoute, type createLocationStore } from './location';
 import { PasswordRequest, Recovery, SignIn } from './AuthViews';
+import { EpisodeJournal } from './EpisodeJournal';
 
 const season = 'Small Hours';
 const seasonLink = '#/';
@@ -12,10 +13,11 @@ const episodes = [
   { id: 'blue-hour', title: 'Blue Hour', synopsis: 'The first evening warm enough to sit outside.' },
 ];
 
-export default function App({ auth, location }: { auth: CanonAuth | null; location: ReturnType<typeof createLocationStore> }) {
+export default function App({ auth, location, demo = false }: { auth: CanonAuth | null; demo?: boolean; location: ReturnType<typeof createLocationStore> }) {
   const route = useSyncExternalStore(location.subscribe, location.getSnapshot);
   let view;
-  if (!auth) view = <section className="auth"><h1>Sign-in unavailable</h1><p>Canon authentication is not configured.</p></section>;
+  if (!auth && demo && route.hash !== resetRoute && route.hash !== requestRoute) view = <><p className="label">Synthetic demo</p><DemoJournal hash={route.hash} /></>;
+  else if (!auth) view = <section className="auth"><h1>Sign-in unavailable</h1><p>Canon authentication is not configured.</p></section>;
   else if (route.hash === resetRoute) view = <Recovery key={route.revision} auth={auth} token={route.recoveryToken} />;
   else if (route.hash === requestRoute) view = <PasswordRequest auth={auth} />;
   else view = <JournalGate auth={auth} hash={route.hash} />;
@@ -26,32 +28,32 @@ export default function App({ auth, location }: { auth: CanonAuth | null; locati
 }
 
 function JournalGate({ auth, hash }: { auth: CanonAuth; hash: string }) {
-  const [signedIn, setSignedIn] = useState<boolean | null>(null);
+  const [identity, setIdentity] = useState<string | null | undefined>(undefined);
   const [request, setRequest] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [failed, setFailed] = useState(false);
-  useEffect(() => auth.subscribe(setSignedIn), [auth]);
+  useEffect(() => auth.subscribe(setIdentity), [auth]);
 
   async function signOut() {
     setLeaving(true);
     setFailed(false);
-    try { await auth.signOut(); setSignedIn(false); }
+    try { await auth.signOut(); setIdentity(null); }
     catch { setFailed(true); }
     finally { setLeaving(false); }
   }
 
   if (leaving) return <p role="status">Signing out…</p>;
-  if (signedIn === null) return <p role="status">Checking session…</p>;
-  if (!signedIn) return request ? <PasswordRequest auth={auth} back={() => setRequest(false)} />
+  if (identity === undefined) return <p role="status">Checking session…</p>;
+  if (!identity) return request ? <PasswordRequest auth={auth} back={() => setRequest(false)} />
     : <SignIn auth={auth} forgot={() => setRequest(true)} />;
   if (failed) return <section className="auth"><h1>Sign-out incomplete</h1><p role="alert">Could not sign out. Try again.</p><button onClick={signOut}>Retry sign out</button></section>;
   return <>
-    <div className="journal-actions"><span>Synthetic data only</span><button onClick={signOut}>Sign out</button></div>
-    <Journal hash={hash} />
+    <div className="journal-actions"><span>Private journal</span><button onClick={signOut}>Sign out</button></div>
+    <SignedInJournal key={identity} auth={auth} identity={identity} hash={hash} />
   </>;
 }
 
-function Journal({ hash }: { hash: string }) {
+function DemoJournal({ hash }: { hash: string }) {
   const showSeason = hash === '' || hash === seasonLink;
   const episode = hash.startsWith(episodeRoot)
     ? episodes.find(({ id }) => episodeRoot + id === hash)
@@ -87,4 +89,9 @@ function Journal({ hash }: { hash: string }) {
         )}
     </>
   );
+}
+
+function SignedInJournal({ auth, identity, hash }: { auth: CanonAuth; identity: string; hash: string }) {
+  const [store] = useState(() => auth.journal(identity));
+  return <EpisodeJournal store={store} scope={JSON.stringify([auth.projectOrigin ?? '', identity])} hash={hash} />;
 }
