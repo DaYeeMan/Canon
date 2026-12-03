@@ -11,7 +11,7 @@ const trash = '#/trash';
 const edit = '#/edit/';
 const topRated = '#/top-rated';
 
-export function EpisodeJournal({ store, scope, hash }: { store: EpisodeStore; scope: string; hash: string }) {
+export function EpisodeJournal({ store, scope, hash, signOut }: { store: EpisodeStore; scope: string; hash: string; signOut: () => Promise<void> }) {
   const [data, setData] = useState<JournalData | null>(null);
   const [failed, setFailed] = useState(false);
   const [notice, setNotice] = useState('');
@@ -122,12 +122,18 @@ export function EpisodeJournal({ store, scope, hash }: { store: EpisodeStore; sc
     (browsing === null ? undefined : data?.seasons.find(({ id }) => id === data.currentSeasonId));
   const rows = data?.episodes.filter((row) => !!row.trashed_at === inTrash && !purgedIds.has(row.id) && !episodeWasPurged(scope, row.id)) ?? [];
   return <section className="episode-journal">
-    <nav aria-label="Journal" className="journal-nav">
-      <a href={home} aria-current={inHome ? 'page' : undefined} onClick={() => { setConfirm(null); setBrowsing(undefined); }}>Episodes</a>
-      <a href="#/new" aria-current={hash === '#/new' ? 'page' : undefined} onClick={() => setConfirm(null)}>New episode</a>
-      <a href={topRated} aria-current={ranking ? 'page' : undefined}>Top-rated</a>
-      <a href={trash} aria-current={inTrash ? 'page' : undefined} onClick={() => setConfirm(null)}>Trash</a>
-    </nav>
+    <header className="journal-header">
+      <span className="journal-brand"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6c-3-2-6-2-9-1v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1Zm0 0v14" /></svg>Canon</span>
+      <nav aria-label="Journal" className="journal-nav">
+        <a href={home} aria-current={inHome ? 'page' : undefined} onClick={() => { setConfirm(null); setBrowsing(undefined); }}>Episodes</a>
+        <a href={topRated} aria-current={ranking ? 'page' : undefined}>Top-rated</a>
+        <a href={trash} aria-current={inTrash ? 'page' : undefined} onClick={() => setConfirm(null)}>Trash</a>
+        <a className="journal-new" href="#/new" aria-label="New episode" aria-current={hash === '#/new' ? 'page' : undefined} onClick={() => setConfirm(null)}>
+          <span aria-hidden="true">+</span><span className="journal-new-label" aria-hidden="true">New episode</span>
+        </a>
+      </nav>
+      <button className="journal-signout" onClick={() => void signOut()}>Sign out</button>
+    </header>
     {notice && <p role="status">{notice}</p>}
     {inTrash && error && <p role="alert">{error}</p>}
     {!data && (failed ? <><p role="alert">Could not load the journal.</p><button onClick={retry}>Retry</button></> : <p role="status">Loading journal…</p>)}
@@ -155,7 +161,7 @@ export function EpisodeJournal({ store, scope, hash }: { store: EpisodeStore; sc
           </div>}
         </li>)}
       </ul>}
-    </> : detailId !== null ? <EpisodeDetail row={rows.find((row) => row.id === detailId)} seasons={data.seasons} editHref={edit + detailId} /> :
+    </> : detailId !== null ? <EpisodeDetail row={rows.find((row) => row.id === detailId)} seasons={data.seasons} editHref={edit + detailId} backHref={home} /> :
       ranking ? <TopRated rows={rows} seasons={data.seasons} /> :
         <SeasonBrowser data={data} rows={rows} season={season} browse={(next) => { setSeasonError(''); setBrowsing(next); }}
           manage={manageSeason} pending={seasonPending} error={seasonError} />)}

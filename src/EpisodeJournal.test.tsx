@@ -515,3 +515,17 @@ it('refreshes after a selected season is deleted while the editor is open, witho
   await screen.findByText('Saved.');
   expect(app.store.save).toHaveBeenLastCalledWith(expect.objectContaining({ season_id: null }), expect.objectContaining({ version: original.version }));
 });
+
+it('returns from episode detail to the browsed archive without changing the current season', async () => {
+  const app = setup('#/', [archiveRow], archiveSeasons, 't');
+  await title('Making Maps');
+  change('Browse season', 's');
+  fireEvent.click(screen.getByRole('link', { name: archiveRow.title }));
+  await title(archiveRow.title);
+  const back = screen.getByRole('link', { name: 'Back to archive' });
+  expect(back.getAttribute('href')).toBe('#/');
+  fireEvent.click(back);
+  await title('Small Hours');
+  expect(value('Browse season')).toBe('s');
+  expect(app.store.setCurrentSeason).not.toHaveBeenCalled();
+});

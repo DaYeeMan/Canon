@@ -47,10 +47,7 @@ function JournalGate({ auth, hash }: { auth: CanonAuth; hash: string }) {
   if (!identity) return request ? <PasswordRequest auth={auth} back={() => setRequest(false)} />
     : <SignIn auth={auth} forgot={() => setRequest(true)} />;
   if (failed) return <section className="auth"><h1>Sign-out incomplete</h1><p role="alert">Could not sign out. Try again.</p><button onClick={signOut}>Retry sign out</button></section>;
-  return <>
-    <div className="journal-actions"><span>Private journal</span><button onClick={signOut}>Sign out</button></div>
-    <SignedInJournal key={identity} auth={auth} identity={identity} hash={hash} />
-  </>;
+  return <SignedInJournal key={identity} auth={auth} identity={identity} hash={hash} signOut={signOut} />;
 }
 
 function DemoJournal({ hash }: { hash: string }) {
@@ -91,7 +88,7 @@ function DemoJournal({ hash }: { hash: string }) {
   );
 }
 
-function SignedInJournal({ auth, identity, hash }: { auth: CanonAuth; identity: string; hash: string }) {
+function SignedInJournal({ auth, identity, hash, signOut }: { auth: CanonAuth; identity: string; hash: string; signOut: () => Promise<void> }) {
   const [store] = useState(() => auth.journal(identity));
-  return <EpisodeJournal store={store} scope={JSON.stringify([auth.projectOrigin ?? '', identity])} hash={hash} />;
+  return <EpisodeJournal store={store} scope={JSON.stringify([auth.projectOrigin ?? '', identity])} hash={hash} signOut={signOut} />;
 }
