@@ -104,3 +104,21 @@ it('saves rating changes or clears via the same guarded episode update, not sett
   rating = null;
   expect((await store.save({ ...fields, rating }, base))?.rating).toBeNull();
 });
+
+it.each([[true, 200, true], [false, 200, false], [null, 200, false], ['true', 200, false], [{ code: 'PGRST202' }, 404, false]] as const)(
+  'uses only the scalar owner capability RPC (body %j, HTTP %i)', async (body, status, allowed) => {
+    const signal = new AbortController().signal;
+    const requests: string[] = [];
+    const fetch: typeof globalThis.fetch = async (input, init) => {
+      requests.push(new URL(String(input)).pathname);
+      expect(init?.method).toBe('POST');
+      expect(JSON.parse(String(init?.body))).toEqual({});
+      expect(init?.signal).toBe(signal);
+      return Response.json(body, { status });
+    };
+    const client = createClient('https://canon-test.example.invalid', 'sb_publishable_synthetic', { accessToken: async () => 'synthetic', global: { fetch } });
+    const store = createEpisodeStore(client, owner);
+    expect(await store.canBackup!(signal)).toBe(allowed);
+    expect(requests).toEqual(['/rest/v1/rpc/canon_can_backup']);
+  },
+);

@@ -21,6 +21,12 @@ Each row is a task with a stable ID. A dependency means the parent must be verif
 
 A and UI have no prerequisites and do not block each other. B can start after A even if UI is still in review. C waits for both A and UI, so D, E, and F inherit the UI approval gate. F adds photo browsing to the Episode Detail page delivered by E; G verifies the browsing data and media delivered by both. The pilot still uses one coding worker.
 
+## H rehearsal follow-up (operator)
+
+- Confirm on a physical handset that Close works immediately after a real swipe in the mobile gallery viewer. Chromium mobile emulation selected the next photo via a CDP synthetic swipe, but an immediate synthetic close tap did not dispatch. Regular mobile tap-close, swipe selection, pointer fallback, and desktop Escape worked. No touch code changed on this evidence.
+- Password recovery callback worked via an admin-generated link. Verify actual message delivery and recovery end to end with a separate synthetic inbox under operator control. This is not evidence of inbox delivery and does not authorize mail configuration changes.
+- Record the exact candidate build and migration evidence in the operator draft. Staging access and migration, recovery and restore evidence, H sign-off, and production authorization remain separate gates.
+
 ## UI design and implementation
 
 1. **Selected direction:** Archive Index is the base; use Contact Sheet’s wider chart bars. This is direction approval, not final UI sign-off. Borrow IMDb's chart-to-preview and photo-browsing patterns, not its visual identity. Dark mode is deferred.

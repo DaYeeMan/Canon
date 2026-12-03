@@ -36,6 +36,25 @@ async function install(uid) {
 beforeAll(async () => { db = await install(owner); destination = await install(target); }, 120000);
 afterAll(async () => { await db?.close(); await destination?.close(); });
 
+it('exposes only a caller-specific Backup capability to authenticated roles, including the empty owner', async () => {
+  const canBackup = async () => (await db.query('select public.canon_can_backup() as allowed')).rows[0].allowed;
+  await as(db, 'anon');
+  await expect(canBackup()).rejects.toMatchObject({ code: '42501' });
+  await as(db, 'service_role', owner);
+  await expect(canBackup()).rejects.toMatchObject({ code: '42501' });
+  await as(db, 'authenticated');
+  expect(await canBackup()).toBe(false);
+  await as(db, 'authenticated', sourceOther);
+  expect(await canBackup()).toBe(false);
+  await expect(db.query('select * from canon_internal.journal_owner')).rejects.toMatchObject({ code: '42501' });
+  await as(db, 'authenticated', owner);
+  expect(await canBackup()).toBe(true);
+  await expect(db.query('select * from canon_internal.journal_owner')).rejects.toMatchObject({ code: '42501' });
+  const noMedia = () => { throw new Error('Empty backup must not request any media'); };
+  const zip = await createBackup(() => snapshot(db), noMedia, new AbortController().signal);
+  expect(readBackup(zip).journal).toEqual(empty);
+});
+
 it('permits snapshot only for the verified owner and restore only for the operator', async () => {
   await as(db, 'anon');
   await expect(snapshot(db)).rejects.toMatchObject({ code: '42501' });

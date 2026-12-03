@@ -12,6 +12,26 @@ Use Node 24 or 26 and this checkout's locked dependencies. The pinned operator e
 
 The only approved hosted target is the shared `canon-staging` project `woiydpfifrkxkgwikxbq`. Use separate synthetic source and destination Auth UUIDs **sequentially** in that project. Never point this workflow at another project or production. Verify the exact ref in the staging dashboard before any migration, SQL, credential, or frontend configuration. Review the migration through `20261203011432_canon_backup.sql`; this is its pre-merge version. Stop if an older G migration or the old three-argument restore function is present; have the operator reconcile before using G. Keep `canon_internal` out of the exposed API schemas. Never paste the staging service-role secret into a browser, app env file, command argument, artifact, or chat.
 
+### H: owner-only Backup screen (`20261203011433`)
+
+`public.canon_can_backup()` returns only the current caller's existing allowlist predicate, even if the owner's journal is empty. The wrapper is security invoker with an empty search path: only `authenticated` can execute it, and the existing internal definer still performs the private lookup. The migration does not change journal or Storage RLS, the owner check in `public.canon_backup_snapshot()`, or restore authority.
+
+`src/episodes.ts` accepts only a successful scalar `true` for the capability. `src/EpisodeJournal.tsx` uses the result for both the archive footer and the exact `#/backup` route; a pending, failed, or stale request grants nothing. The direct route does not load the journal to decide. `src/App.tsx` drops the journal on account or project changes and sign-out. An unavailable capability RPC (including an older database behind the new client) hides Backup for everyone; deploy the migration before testing the new build. The migration alone does not hide the link in an older build.
+
+After separate approval for staging access and migration, the operator should check the exact staging project, apply the approved migration, and inspect the function as a trusted administrator before the browser rerun:
+
+```sql
+select p.oid::regprocedure as capability, p.prorettype::regtype as result,
+       p.prosecdef as security_definer, p.provolatile, p.proconfig,
+       has_function_privilege('authenticated', p.oid, 'EXECUTE') as authenticated_can_execute,
+       has_function_privilege('anon', p.oid, 'EXECUTE') as anon_can_execute,
+       has_function_privilege('service_role', p.oid, 'EXECUTE') as service_can_execute
+from pg_catalog.pg_proc p
+where p.oid = pg_catalog.to_regprocedure('public.canon_can_backup()');
+```
+
+Expect one row: boolean, not security definer, stable (`s`), empty search path, and execute flags true/false/false. Once the exact candidate build and PostgREST schema are current, verify an empty synthetic owner gets true, sees the footer link and can download from `#/backup`; an unrelated signed-in account gets false, sees no link and sees only `Backup unavailable.` at that route; signed-out gets sign-in and cannot execute the RPC. Repeat after sign-out/account switch and verify unrelated snapshot, journal, and Storage denial still hold. A `Backup unavailable.` page is the expected rejection, not the export screen. No service credential belongs in this browser test.
+
 ### Private destination opt-in (`20261203011432`)
 
 As trusted SQL administrator on that exact staging project, inspect before enabling. Expect `legacy_restore` null, `current_restore` present, `service_can_opt_in` false, no opt-in row, no active run, zero Canon rows (including Trash, settings and photo metadata), an empty private Canon bucket, and an allowlist containing only the newly provisioned synthetic **destination** owner. Inspect exact IDs and counts before cleanup (counts below are global intentionally).

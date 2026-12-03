@@ -20,7 +20,7 @@ export default function App({ auth, location, demo = false }: { auth: CanonAuth 
   else if (!auth) view = <section className="auth"><h1>Sign-in unavailable</h1><p>Canon authentication is not configured.</p></section>;
   else if (route.hash === resetRoute) view = <Recovery key={route.revision} auth={auth} token={route.recoveryToken} />;
   else if (route.hash === requestRoute) view = <PasswordRequest auth={auth} />;
-  else view = <JournalGate auth={auth} hash={route.hash} />;
+  else view = <JournalGate key={auth.projectOrigin} auth={auth} hash={route.hash} />;
   return <>
     <header className="page-header"><div className="wrap header-content"><span className="brand">Canon</span></div></header>
     <main className="wrap">{view}</main>
