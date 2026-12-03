@@ -12,6 +12,7 @@ export type Season = { id: string; name: string; created_at: string };
 export type JournalData = { episodes: Episode[]; seasons: Season[]; currentSeasonId: string | null };
 export interface EpisodeStore {
   photos?: PhotoStore;
+  canBackup?(signal: AbortSignal): Promise<boolean>;
   backup?(signal: AbortSignal): Promise<Uint8Array<ArrayBuffer>>;
   load(): Promise<JournalData>;
   setCurrentSeason(id: string | null): Promise<string | null>;
@@ -73,6 +74,10 @@ export function createEpisodeStore(client: SupabaseClient, identity: string): Ep
   }
   return {
     photos,
+    async canBackup(signal) {
+      const { data, error } = await client.rpc('canon_can_backup').abortSignal(signal);
+      return !error && data === true;
+    },
     backup(signal) {
       return createBackup(async (signal) => {
         const { data, error } = await client.rpc('canon_backup_snapshot').abortSignal(signal);

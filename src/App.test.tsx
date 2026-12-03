@@ -18,19 +18,29 @@ const hideJournal = () => expect(screen.queryByText('The Long Way Home')).toBeNu
 const row: Episode = { id: 'blue-hour', title: 'The Long Way Home', synopsis: 'A late train', storyline: null, season_id: null,
   period_kind: 'undated', period_start: null, period_end: null, trashed_at: null, version: 'version', rating: null, created_at: '2026-01-01T00:00:00Z' };
 const identity = (signedIn: boolean) => signedIn ? 'test-owner' : null;
+function deferredCapability() {
+  let resolve!: (allowed: boolean) => void;
+  let reject!: (error: Error) => void;
+  const promise = new Promise<boolean>((yes, no) => { resolve = yes; reject = no; });
+  return { promise, resolve, reject };
+}
 
-function setup(path = '/', signedIn: boolean | null = false) {
+function setup(path = '/', signedIn: boolean | null = false, options: {
+  allowed?: (account: string, signal: AbortSignal) => Promise<boolean>; empty?: boolean;
+} = {}) {
   window.history.replaceState(null, '', path);
   let listener: (value: string | null) => void;
   const backup = vi.fn().mockRejectedValue(new Error('upstream private detail'));
+  const load = vi.fn(async () => ({ episodes: options.empty ? [] : [row], seasons: [], currentSeasonId: null }));
+  const canBackup = vi.fn((account: string, signal: AbortSignal) => options.allowed?.(account, signal) ?? Promise.resolve(account === identity(true)));
   const auth = {
     subscribe: vi.fn<CanonAuth['subscribe']>((notify) => {
       listener = notify;
       if (signedIn !== null) notify(identity(signedIn));
       return () => {};
     }),
-    journal: vi.fn<CanonAuth['journal']>(() => ({
-      backup, load: async () => ({ episodes: [row], seasons: [], currentSeasonId: null }), save: vi.fn(), move: vi.fn(), purge: vi.fn(),
+    journal: vi.fn<CanonAuth['journal']>((account) => ({
+      backup, canBackup: (signal: AbortSignal) => canBackup(account, signal), load, save: vi.fn(), move: vi.fn(), purge: vi.fn(),
       setCurrentSeason: vi.fn(), createSeason: vi.fn(), renameSeason: vi.fn(), deleteSeason: vi.fn(),
     })),
     signIn: vi.fn<CanonAuth['signIn']>(async () => listener(identity(true))),
@@ -38,8 +48,11 @@ function setup(path = '/', signedIn: boolean | null = false) {
     requestReset: vi.fn<CanonAuth['requestReset']>().mockResolvedValue(undefined),
     verifyRecovery: vi.fn<CanonAuth['verifyRecovery']>(),
   };
-  render(<StrictMode><App auth={auth} location={createLocationStore()} /></StrictMode>);
-  return { auth, backup, session: (value: boolean) => act(() => listener(identity(value))) };
+  const location = createLocationStore();
+  const view = (client: CanonAuth) => <StrictMode><App auth={client} location={location} /></StrictMode>;
+  const { rerender } = render(view(auth));
+  return { auth, backup, load, canBackup, changeAuth: (client: CanonAuth) => rerender(view(client)), session: (value: boolean | string) =>
+    act(() => listener(typeof value === 'string' ? value : identity(value))) };
 }
 
 beforeEach(() => window.history.replaceState(null, '', '/'));
@@ -97,10 +110,11 @@ describe('journal session gate', () => {
   });
 
   it('gates the backup deep link, starts export explicitly, and hides it when the session is lost', async () => {
-    const { session, backup } = setup('/#/backup', null);
+    const { session, backup, load } = setup('/#/backup', null, { empty: true });
     expect(screen.queryByRole('button', { name: 'Download backup ZIP' })).toBeNull();
     session(true);
     const download = await screen.findByRole('button', { name: 'Download backup ZIP' });
+    expect(load).not.toHaveBeenCalled();
     expect(backup).not.toHaveBeenCalled();
     fireEvent.click(download);
     expect(await screen.findByRole('alert')).toBeTruthy();
@@ -109,6 +123,74 @@ describe('journal session gate', () => {
     session(false);
     expect(heading('Sign in')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Download backup ZIP' })).toBeNull();
+  });
+
+  it('rejects the exact Backup deep link for an unrelated session and hides the archive link', async () => {
+    const { session, load, backup } = setup('/#/backup');
+    session('unrelated');
+    await screen.findByRole('heading', { name: 'Backup unavailable.' });
+    expect(window.location.hash).toBe('#/backup');
+    expect(screen.queryByRole('heading', { name: 'Journal backup' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Download backup ZIP' })).toBeNull();
+    expect(load).not.toHaveBeenCalled();
+    expect(backup).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('link', { name: 'Episodes' }));
+    await screen.findByRole('heading', { name: 'Unassigned' });
+    expect(screen.queryByRole('link', { name: 'Backup' })).toBeNull();
+  });
+
+  it('keeps the archive Backup link hidden until the owner capability resolves, even for an empty journal', async () => {
+    const pending = deferredCapability();
+    setup('/', true, { allowed: () => pending.promise, empty: true });
+    await screen.findByText('No episodes yet.');
+    expect(screen.queryByRole('link', { name: 'Backup' })).toBeNull();
+    await act(async () => pending.resolve(true));
+    expect(screen.getByRole('link', { name: 'Backup' }).getAttribute('href')).toBe('#/backup');
+  });
+
+  it('ignores a late owner capability after account switch and closes on capability error', async () => {
+    const old = deferredCapability();
+    const next = deferredCapability();
+    const { session, canBackup, load } = setup('/#/backup', true, {
+      allowed: (account) => account === identity(true) ? old.promise : next.promise,
+    });
+    expect(screen.getByText('Checking backup access…')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Download backup ZIP' })).toBeNull();
+    session('unrelated');
+    expect(canBackup.mock.calls.filter(([account]) => account === identity(true)).every(([, signal]) => signal.aborted)).toBe(true);
+    await act(async () => old.resolve(true));
+    expect(screen.getByText('Checking backup access…')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Download backup ZIP' })).toBeNull();
+    await act(async () => next.reject(new Error('private capability diagnostic')));
+    expect(heading('Backup unavailable.')).toBeTruthy();
+    expect(screen.queryByText('private capability diagnostic')).toBeNull();
+    expect(load).not.toHaveBeenCalled();
+  });
+
+  it('drops a resolved owner grant immediately on account switch', async () => {
+    const unrelated = deferredCapability();
+    const { session } = setup('/#/backup', true, {
+      allowed: (account) => account === identity(true) ? Promise.resolve(true) : unrelated.promise,
+    });
+    await screen.findByRole('button', { name: 'Download backup ZIP' });
+    session('unrelated');
+    expect(screen.queryByRole('button', { name: 'Download backup ZIP' })).toBeNull();
+    await act(async () => unrelated.resolve(false));
+    expect(heading('Backup unavailable.')).toBeTruthy();
+  });
+
+  it('does not reuse a Backup grant for the same identity in a different project scope', async () => {
+    const { auth, changeAuth } = setup('/#/backup', true);
+    await screen.findByRole('button', { name: 'Download backup ZIP' });
+    const pending = deferredCapability();
+    const otherScope = { ...auth, projectOrigin: 'https://other.example.invalid', journal: (account: string) => ({
+      ...auth.journal(account), canBackup: () => pending.promise,
+    }) };
+    changeAuth(otherScope);
+    expect(screen.getByText('Checking backup access…')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Download backup ZIP' })).toBeNull();
+    await act(async () => pending.resolve(false));
+    expect(heading('Backup unavailable.')).toBeTruthy();
   });
 
   it('keeps an authenticated not-found editor route usable', async () => {

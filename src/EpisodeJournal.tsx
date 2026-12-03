@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { PhotoDeletionBlocked, SeasonInUse, type Episode, type EpisodeStore, type JournalData } from './episodes';
 import { episodeHref, episodeRoot } from './archive';
 import { EpisodeDetail, SeasonBrowser, SeasonsSettings, TopRated, type SeasonAction } from './SeasonBrowser';
@@ -28,11 +28,32 @@ export function EpisodeJournal({ store, scope, hash, signOut }: { store: Episode
   const locked = useRef(false);
   const [confirm, setConfirm] = useState<Episode | null>(null);
   const [purgedIds, setPurgedIds] = useState<ReadonlySet<string>>(() => new Set());
+  const inBackup = hash === backupRoute;
+  // A grant belongs only to the store and scope that requested it. Abort on
+  // changes and discard even a late response from a transport that ignores abort.
+  const capability = useMemo(() => ({ store, scope }), [store, scope]);
+  const [backupResult, setBackupResult] = useState<{ request: typeof capability; allowed: boolean }>();
+  const backupCheck = store.backup && store.canBackup;
+  const backupAllowed = !!backupCheck && backupResult?.request === capability && backupResult.allowed;
+  const backupPending = !!backupCheck && backupResult?.request !== capability;
   useEffect(() => {
+    if (!backupCheck) return;
+    const task = new AbortController();
+    async function check() {
+      let allowed = false;
+      try { allowed = (await capability.store.canBackup?.(task.signal)) === true; } catch { /* Fail closed. */ }
+      if (!task.signal.aborted) setBackupResult({ request: capability, allowed });
+    }
+    void check();
+    return () => task.abort();
+  }, [backupCheck, capability]);
+
+  useEffect(() => {
+    if (inBackup) return;
     let active = true;
     void store.load().then((result) => { if (active) setData(result); }, () => { if (active) setFailed(true); });
     return () => { active = false; };
-  }, [store]);
+  }, [inBackup, store]);
 
   async function refresh() {
     const result = await store.load();
@@ -124,7 +145,6 @@ export function EpisodeJournal({ store, scope, hash, signOut }: { store: Episode
   const gallery = detailSurface === 'photos' && extra === undefined;
   const ranking = hash === topRated;
   const managingSeasons = hash === seasonsRoute;
-  const inBackup = hash === backupRoute && !!store.backup;
   const inHome = !editing && !inTrash && detailId === null && !ranking && !managingSeasons && !inBackup;
   const season = data?.seasons.find(({ id }) => id === browsing) ??
     (browsing === null ? undefined : data?.seasons.find(({ id }) => id === data.currentSeasonId));
@@ -145,7 +165,8 @@ export function EpisodeJournal({ store, scope, hash, signOut }: { store: Episode
     {notice && <p role="status">{notice}</p>}
     {inTrash && error && <p role="alert">{error}</p>}
     {!inBackup && !data && (failed ? <><p role="alert">Could not load the journal.</p><button onClick={retry}>Retry</button></> : <p role="status">Loading journal…</p>)}
-    {inBackup && store.backup && <BackupView backup={store.backup} />}
+    {inBackup && (backupAllowed && store.backup ? <BackupView backup={store.backup} /> :
+      backupPending ? <p role="status">Checking backup access…</p> : <h1>Backup unavailable.</h1>)}
     {!inBackup && data && (editing ? <EpisodeEditor key={hash} id={id} scope={scope} data={data} store={store} refresh={refresh} purgedIds={purgedIds} onCurrent={apply}
       onSaved={(row, message, navigate, expectedVersion) => {
         if (episodeWasPurged(scope, row.id)) return;
@@ -178,6 +199,6 @@ export function EpisodeJournal({ store, scope, hash, signOut }: { store: Episode
       ranking ? <TopRated rows={rows} seasons={data.seasons} /> :
       managingSeasons ? <SeasonsSettings data={data} initialSeason={season} manage={manageSeason} pending={seasonPending}
         error={seasonError} backHref={home} /> :
-        <SeasonBrowser data={data} rows={rows} season={season} browse={setBrowsing} manageHref={seasonsRoute} trashHref={trash} backupHref={store.backup ? backupRoute : undefined} />)}
+        <SeasonBrowser data={data} rows={rows} season={season} browse={setBrowsing} manageHref={seasonsRoute} trashHref={trash} backupHref={backupAllowed ? backupRoute : undefined} />)}
   </section></PhotoStoreContext.Provider>;
 }
