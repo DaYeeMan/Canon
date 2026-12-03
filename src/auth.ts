@@ -1,5 +1,7 @@
 import { createClient, type Session } from '@supabase/supabase-js';
 
+import { createEpisodeStore, type EpisodeStore } from './episodes';
+
 type UpdateResult = 'updated' | 'expired' | 'rejected';
 export interface RecoveryGrant {
   updatePassword(password: string): Promise<UpdateResult>;
@@ -7,7 +9,9 @@ export interface RecoveryGrant {
 }
 
 export interface CanonAuth {
-  subscribe(notify: (signedIn: boolean) => void): () => void;
+  subscribe(notify: (identity: string | null) => void): () => void;
+  journal(identity: string): EpisodeStore;
+  projectOrigin?: string;
   signIn(email: string, password: string): Promise<void>;
   signOut(): Promise<void>;
   requestReset(email: string, redirectTo: string): Promise<void>;
@@ -44,25 +48,28 @@ export function createCanonAuth(projectUrl?: string, key?: string, fetch?: typeo
   const global = { fetch };
   // Recovery uses a typed token hash from the email template, not an implicit bearer-token callback.
   const options = { flowType: 'implicit' as const, detectSessionInUrl: false };
-  const { auth } = createClient(url.origin, key, { global, auth: options });
+  const client = createClient(url.origin, key, { global, auth: options });
+  const { auth } = client;
   let recoveryId = 0;
   return {
+    projectOrigin: url.origin,
+    journal: (identity) => createEpisodeStore(client, identity),
     subscribe(notify) {
       let timer: ReturnType<typeof setTimeout> | undefined;
       let active = true;
       function scheduleExpiry(expiresAt: number) {
         const remaining = expiresAt - Date.now();
-        if (remaining <= 0) notify(false);
+        if (remaining <= 0) notify(null);
         else timer = setTimeout(() => scheduleExpiry(expiresAt), Math.min(remaining, 2_147_483_647));
       }
       const { data: { subscription } } = auth.onAuthStateChange((event, session) => {
         if (!active) return;
         clearTimeout(timer);
         const expiresAt = session?.expires_at;
-        const signedIn = event !== 'PASSWORD_RECOVERY' && !!session?.access_token &&
-          typeof expiresAt === 'number' && expiresAt * 1000 > Date.now();
-        if (signedIn) scheduleExpiry(expiresAt * 1000);
-        notify(signedIn);
+        const identity = event !== 'PASSWORD_RECOVERY' && session?.user?.id && session.access_token &&
+          typeof expiresAt === 'number' && expiresAt * 1000 > Date.now() ? session.user.id : null;
+        if (identity && expiresAt !== undefined) scheduleExpiry(expiresAt * 1000);
+        notify(identity);
       });
       return () => {
         active = false;

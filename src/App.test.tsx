@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 import type { CanonAuth, RecoveryGrant } from './auth';
 import { createLocationStore } from './location';
+import type { Episode } from './episodes';
 
 const email = 'provisioned@example.invalid';
 const password = 'synthetic-password';
@@ -14,23 +15,29 @@ const heading = (name: string) => screen.getByRole('heading', { level: 1, name }
 const button = (name: string) => screen.getByRole('button', { name });
 const enter = (name: string, value: string) => fireEvent.change(screen.getByLabelText(name, { exact: true }), { target: { value } });
 const hideJournal = () => expect(screen.queryByText('The Long Way Home')).toBeNull();
+const row: Episode = { id: 'blue-hour', title: 'The Long Way Home', synopsis: 'A late train', storyline: null, season_id: null,
+  period_kind: 'undated', period_start: null, period_end: null, trashed_at: null, version: 'version' };
+const identity = (signedIn: boolean) => signedIn ? 'test-owner' : null;
 
 function setup(path = '/', signedIn: boolean | null = false) {
   window.history.replaceState(null, '', path);
-  let listener: (value: boolean) => void;
+  let listener: (value: string | null) => void;
   const auth = {
     subscribe: vi.fn<CanonAuth['subscribe']>((notify) => {
       listener = notify;
-      if (signedIn !== null) notify(signedIn);
+      if (signedIn !== null) notify(identity(signedIn));
       return () => {};
     }),
-    signIn: vi.fn<CanonAuth['signIn']>(async () => listener(true)),
-    signOut: vi.fn<CanonAuth['signOut']>(async () => listener(false)),
+    journal: vi.fn<CanonAuth['journal']>(() => ({
+      load: async () => ({ episodes: [row], seasons: [] }), save: vi.fn(), move: vi.fn(), purge: vi.fn(),
+    })),
+    signIn: vi.fn<CanonAuth['signIn']>(async () => listener(identity(true))),
+    signOut: vi.fn<CanonAuth['signOut']>(async () => listener(null)),
     requestReset: vi.fn<CanonAuth['requestReset']>().mockResolvedValue(undefined),
     verifyRecovery: vi.fn<CanonAuth['verifyRecovery']>(),
   };
   render(<StrictMode><App auth={auth} location={createLocationStore()} /></StrictMode>);
-  return { auth, session: (value: boolean) => act(() => listener(value)) };
+  return { auth, session: (value: boolean) => act(() => listener(identity(value))) };
 }
 
 beforeEach(() => window.history.replaceState(null, '', '/'));
@@ -49,30 +56,30 @@ describe('journal session gate', () => {
     const { session } = setup('/', null);
     hideJournal();
     session(true);
-    expect(heading('Small Hours')).toBeTruthy();
-    expect(within(screen.getByRole('list', { name: 'Episodes' })).getAllByRole('listitem')).toHaveLength(3);
-    fireEvent.click(screen.getByRole('link', { name: 'A Quiet Sunday' }));
-    expect(await screen.findByRole('heading', { name: 'A Quiet Sunday' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Episodes' })).toBeTruthy();
+    expect(within(screen.getByRole('list', { name: 'Episodes' })).getAllByRole('listitem')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('link', { name: row.title }));
+    expect(await screen.findByDisplayValue(row.title)).toBeTruthy();
     session(false);
     expect(heading('Sign in')).toBeTruthy();
-    expect(screen.queryByText('Coffee, rain, and nowhere to be.')).toBeNull();
+    expect(screen.queryByDisplayValue(row.title)).toBeNull();
   });
 
   it('preserves a deep link through sign-in, then hides it on sign-out', async () => {
-    const { auth } = setup('/#/episode/blue-hour');
+    const { auth } = setup('/#/edit/blue-hour');
     expect(heading('Sign in')).toBeTruthy();
     expect(screen.queryByText(/sign up|create account/i)).toBeNull();
-    expect(screen.queryByText('Blue Hour')).toBeNull();
+    expect(screen.queryByDisplayValue(row.title)).toBeNull();
     enter('Email', email);
     enter('Password', password);
     fireEvent.click(button('Sign in'));
-    expect(await screen.findByRole('heading', { name: 'Blue Hour' })).toBeTruthy();
+    expect(await screen.findByDisplayValue(row.title)).toBeTruthy();
     expect(auth.signIn).toHaveBeenCalledWith(email, password);
-    expect(window.location.hash).toBe('#/episode/blue-hour');
+    expect(window.location.hash).toBe('#/edit/blue-hour');
     fireEvent.click(button('Sign out'));
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeTruthy();
     expect(auth.signOut).toHaveBeenCalledOnce();
-    expect(screen.queryByText('Blue Hour')).toBeNull();
+    expect(screen.queryByDisplayValue(row.title)).toBeNull();
   });
 
   it('reports failed sign-in without exposing provider details', async () => {
@@ -87,16 +94,25 @@ describe('journal session gate', () => {
     hideJournal();
   });
 
-  it('keeps an authenticated not-found episode route usable', () => {
-    setup('/#/episode/missing', true);
-    expect(heading('Episode not found')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Back to Small Hours' })).toBeTruthy();
+  it('keeps an authenticated not-found editor route usable', async () => {
+    setup('/#/edit/missing', true);
+    expect(await screen.findByText('Episode not found.')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Episodes' })).toBeTruthy();
+  });
+
+  it('keeps only the existing synthetic flow available when explicitly unconfigured for demo', async () => {
+    render(<App auth={null} demo location={createLocationStore()} />);
+    expect(heading('Small Hours')).toBeTruthy();
+    expect(within(screen.getByRole('list', { name: 'Episodes' })).getAllByRole('listitem')).toHaveLength(3);
+    fireEvent.click(screen.getByRole('link', { name: 'A Quiet Sunday' }));
+    expect(await screen.findByRole('heading', { name: 'A Quiet Sunday' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'New episode' })).toBeNull();
   });
 });
 
 describe('password recovery UI', () => {
   it.each([false, true])('gives the same non-enumerating request result (error: %s)', async (fail) => {
-    const { auth } = setup('/#/episode/blue-hour');
+    const { auth } = setup('/#/edit/blue-hour');
     if (fail) auth.requestReset.mockRejectedValue(new Error('synthetic provider detail'));
     fireEvent.click(button('Forgot password?'));
     enter('Email', email);
@@ -106,7 +122,7 @@ describe('password recovery UI', () => {
     expect(screen.queryByText('synthetic provider detail')).toBeNull();
     fireEvent.click(button('Back to sign in'));
     expect(heading('Sign in')).toBeTruthy();
-    expect(window.location.hash).toBe('#/episode/blue-hour');
+    expect(window.location.hash).toBe('#/edit/blue-hour');
   });
 
   it.each([
@@ -127,9 +143,9 @@ describe('password recovery UI', () => {
     hideJournal();
   });
 
-  it('handles a reset link entered while the journal is open', () => {
+  it('handles a reset link entered while the journal is open', async () => {
     const { auth } = setup('/', true);
-    expect(heading('Small Hours')).toBeTruthy();
+    await screen.findByText(row.title);
     act(() => {
       window.history.pushState(null, '', resetLink);
       window.dispatchEvent(new HashChangeEvent('hashchange'));

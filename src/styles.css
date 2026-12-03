@@ -37,3 +37,24 @@ button:focus-visible, input:focus-visible { outline: 2px solid #9c3a2c; outline-
 .auth a { justify-self: start; display: inline-flex; min-height: 2.75rem; align-items: center; }
 .auth [role="alert"] { color: #8d3025; }
 .journal-actions { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1.5rem; }
+
+.journal-nav, .episode-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; }
+.journal-nav { margin-block-end: 1.25rem; border-block-end: 1px solid #d8d2c5; }
+.journal-nav a { display: inline-flex; align-items: center; min-height: 2.75rem; }
+.journal-nav [aria-current] { font-weight: 700; text-decoration-thickness: 0.15em; }
+.episode-journal { overflow-wrap: anywhere; }
+.episode-journal [role="alert"] { color: #8d3025; }
+.episode-form { min-inline-size: 0; display: grid; gap: 1.25rem; margin: 1.35rem 0; padding: 0; border: 0; }
+.episode-form > div, .episode-form label { min-width: 0; display: grid; align-content: start; gap: 0.5rem; }
+.episode-form > div { gap: 1rem; }
+.episode-form label { font-weight: 650; }
+.episode-form :is(input, textarea, select) { width: 100%; min-height: 2.75rem; font: inherit; font-weight: 400; color: #232a24; background: #fffdf8; border: 1px solid #776f63; border-radius: 0.2rem; padding: 0.55rem; }
+.episode-form textarea { resize: vertical; }
+.episode-form :is(select, textarea):focus-visible, summary:focus-visible { outline: 2px solid #9c3a2c; outline-offset: 3px; }
+.episode-conflict, .period-coverage, .delete-confirm { margin-block: 0.7rem; padding: 0.75rem; border: 1px solid #d8d2c5; background: #f2eee4; }
+.period-coverage mark { display: inline-block; margin-inline-end: 0.4rem; background: #f2d9a6; color: #232a24; }
+.episode-copy dt { font-weight: 650; }
+.episode-copy dd { white-space: pre-wrap; margin: 0 0 0.65rem; }
+@media (min-width: 42rem) {
+  .episode-form { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+}

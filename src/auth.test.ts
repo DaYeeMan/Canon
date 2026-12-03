@@ -53,11 +53,11 @@ describe('Supabase v2 auth seam with mocked transport', () => {
     const state = vi.fn();
     const unsubscribe = auth.subscribe(state);
     try {
-      await waitFor(() => expect(state).toHaveBeenLastCalledWith(false));
+      await waitFor(() => expect(state).toHaveBeenLastCalledWith(null));
       await auth.signIn(email, password);
-      expect(state).toHaveBeenLastCalledWith(true);
+      expect(state).toHaveBeenLastCalledWith(user.id);
       await auth.signOut();
-      expect(state).toHaveBeenLastCalledWith(false);
+      expect(state).toHaveBeenLastCalledWith(null);
       expect(fetch.mock.calls.map(([input, init]) => [String(input), init?.method])).toEqual([
         [`${url}/auth/v1/token?grant_type=password`, 'POST'],
         [`${url}/auth/v1/logout?scope=local`, 'POST'],
@@ -72,12 +72,12 @@ describe('Supabase v2 auth seam with mocked transport', () => {
     const state = vi.fn();
     const unsubscribe = auth.subscribe(state);
     try {
-      await waitFor(() => expect(state).toHaveBeenLastCalledWith(false));
+      await waitFor(() => expect(state).toHaveBeenLastCalledWith(null));
       vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
       await auth.signIn(email, password);
-      expect(state).toHaveBeenLastCalledWith(true);
+      expect(state).toHaveBeenLastCalledWith(user.id);
       await vi.advanceTimersByTimeAsync(121_000);
-      expect(state).toHaveBeenLastCalledWith(false);
+      expect(state).toHaveBeenLastCalledWith(null);
       expect(fetch).toHaveBeenCalledOnce();
     } finally { unsubscribe(); vi.useRealTimers(); }
   });
@@ -105,13 +105,13 @@ describe('Supabase v2 auth seam with mocked transport', () => {
     const state = vi.fn();
     const unsubscribe = auth.subscribe(state);
     try {
-      await waitFor(() => expect(state).toHaveBeenLastCalledWith(false));
+      await waitFor(() => expect(state).toHaveBeenLastCalledWith(null));
       const grant = await auth.verifyRecovery('synthetic-token-hash');
       expect(grant).not.toBeNull();
       expect(localStorage.length).toBe(0);
       expect(await grant!.updatePassword(password)).toBe('updated');
       expect(await grant!.updatePassword(password)).toBe('expired');
-      expect(state.mock.calls).toEqual([[false]]);
+      expect(state.mock.calls).toEqual([[null]]);
       expect(fetch.mock.calls.map(([input, init]) => [String(input), init?.method])).toEqual([
         [`${url}/auth/v1/verify`, 'POST'], [`${url}/auth/v1/user`, 'PUT'], [`${url}/auth/v1/logout?scope=local`, 'POST'],
       ]);
@@ -140,4 +140,40 @@ describe('Supabase v2 auth seam with mocked transport', () => {
     expect(await grant!.updatePassword(password)).toBe('expired');
     expect(fetch).toHaveBeenCalledOnce();
   });
+});
+
+it('scopes journal reads and versioned writes to the selected identity, using only the ordinary session', async () => {
+  const requests: { url: URL; method?: string; body?: string; auth: string | null }[] = [];
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    const endpoint = new URL(String(input));
+    requests.push({ url: endpoint, method: init?.method, body: init?.body as string | undefined,
+      auth: new Headers(init?.headers).get('authorization') });
+    return endpoint.pathname.startsWith('/auth/') ? reply(session()) : reply(init?.method === 'POST' ? { id: 'episode-id', version: 'initial' } : []);
+  };
+  const auth = createCanonAuth(url, key, fetch)!;
+  const unsubscribe = auth.subscribe(() => {});
+  try {
+    await auth.signIn(email, password);
+    const store = auth.journal(user.id);
+    const fields = { title: 'Undated', synopsis: null, storyline: null, season_id: null,
+      period_kind: 'undated' as const, period_start: null, period_end: null };
+    const base = { ...fields, id: 'episode-id', version: 'earlier-version', trashed_at: null };
+    await store.load();
+    await store.save(fields, { id: base.id, version: null });
+    expect(await store.save(fields, base)).toBeNull();
+    expect(await store.move(base, true)).toBeNull();
+    expect(await store.move({ ...base, trashed_at: 'some-time' }, false)).toBeNull();
+    expect(await store.purge({ ...base, trashed_at: 'some-time' })).toBe(false);
+    const api = requests.filter((r) => r.url.pathname.startsWith('/rest/'));
+    expect(api.map((r) => r.method).sort()).toEqual(['DELETE', 'GET', 'GET', 'PATCH', 'PATCH', 'PATCH', 'POST']);
+    expect(api.every((r) => r.auth === `Bearer ${token}`)).toBe(true);
+    for (const request of api) {
+      if (request.method === 'POST') expect(JSON.parse(request.body!)).toMatchObject({ id: base.id, version: base.id, owner_id: user.id, period_start: null, period_end: null });
+      else expect(request.url.searchParams.get('owner_id')).toBe(`eq.${user.id}`);
+    }
+    expect(api.filter((r) => r.method === 'PATCH' || r.method === 'DELETE').map((r) => [r.url.searchParams.get('id'), r.url.searchParams.get('version'), r.url.searchParams.get('trashed_at')])).toEqual([
+      ['eq.episode-id', 'eq.earlier-version', 'is.null'], ['eq.episode-id', 'eq.earlier-version', 'is.null'],
+      ['eq.episode-id', 'eq.earlier-version', 'not.is.null'], ['eq.episode-id', 'eq.earlier-version', 'not.is.null'],
+    ]);
+  } finally { unsubscribe(); }
 });
