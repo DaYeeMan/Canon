@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { PhotoDeletionBlocked, type Episode, type EpisodeStore, type JournalData } from './episodes';
+import { PhotoDeletionBlocked, SeasonInUse, type Episode, type EpisodeStore, type JournalData } from './episodes';
+import { episodeHref, episodeRoot } from './archive';
+import { EpisodeDetail, SeasonBrowser, TopRated, type SeasonAction } from './SeasonBrowser';
 import { EpisodeEditor } from './EpisodeEditor';
 import { periodLabel } from './periods';
 import { episodeWasPurged, reconcilePurgedDrafts } from './episodeDrafts';
@@ -7,11 +9,16 @@ import { episodeWasPurged, reconcilePurgedDrafts } from './episodeDrafts';
 const home = '#/';
 const trash = '#/trash';
 const edit = '#/edit/';
+const topRated = '#/top-rated';
 
 export function EpisodeJournal({ store, scope, hash }: { store: EpisodeStore; scope: string; hash: string }) {
   const [data, setData] = useState<JournalData | null>(null);
   const [failed, setFailed] = useState(false);
   const [notice, setNotice] = useState('');
+  const [browsing, setBrowsing] = useState<string | null | undefined>(undefined);
+  const [seasonPending, setSeasonPending] = useState(false);
+  const [seasonError, setSeasonError] = useState('');
+  const seasonLocked = useRef(false);
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
   const locked = useRef(false);
@@ -75,14 +82,50 @@ export function EpisodeJournal({ store, scope, hash }: { store: EpisodeStore; sc
     catch { setError('The episode changed elsewhere, but Trash could not be refreshed. Reload before trying again.'); }
   }
 
+  async function manageSeason(action: SeasonAction) {
+    if (seasonLocked.current) return false;
+    seasonLocked.current = true;
+    setSeasonPending(true);
+    setSeasonError('');
+    setNotice('');
+    try {
+      if (action.kind === 'current') {
+        const currentSeasonId = await store.setCurrentSeason(action.id);
+        setData((previous) => previous && { ...previous, currentSeasonId });
+        setNotice(currentSeasonId ? 'Current season saved.' : 'Current season cleared.');
+      } else if (action.kind === 'delete') {
+        if (!await store.deleteSeason(action.id)) throw new Error('Season not found');
+        setData((previous) => previous && { ...previous, seasons: previous.seasons.filter(({ id }) => id !== action.id) });
+        setNotice('Season deleted.');
+      } else {
+        const season = action.kind === 'create' ? await store.createSeason(action.name) : await store.renameSeason(action.id, action.name);
+        if (!season) throw new Error('Season not found');
+        setData((previous) => previous && { ...previous, seasons: action.kind === 'create' ? [...previous.seasons, season] :
+          previous.seasons.map((entry) => entry.id === season.id ? season : entry) });
+        setNotice(action.kind === 'create' ? 'Season created.' : 'Season renamed.');
+      }
+      return true;
+    } catch (problem) {
+      setSeasonError(problem instanceof SeasonInUse ? 'This season is current or still contains episodes. Reload before trying again.' :
+        'Could not save the season change. Reload or try again.');
+      return false;
+    } finally { seasonLocked.current = false; setSeasonPending(false); }
+  }
+
   const id = hash.startsWith(edit) ? hash.slice(edit.length) : null;
   const editing = hash === '#/new' || id !== null;
   const inTrash = hash === trash;
+  const detailId = hash.startsWith(episodeRoot) ? hash.slice(episodeRoot.length) : null;
+  const ranking = hash === topRated;
+  const inHome = !editing && !inTrash && detailId === null && !ranking;
+  const season = data?.seasons.find(({ id }) => id === browsing) ??
+    (browsing === null ? undefined : data?.seasons.find(({ id }) => id === data.currentSeasonId));
   const rows = data?.episodes.filter((row) => !!row.trashed_at === inTrash && !purgedIds.has(row.id) && !episodeWasPurged(scope, row.id)) ?? [];
   return <section className="episode-journal">
     <nav aria-label="Journal" className="journal-nav">
-      <a href={home} aria-current={!editing && !inTrash ? 'page' : undefined} onClick={() => setConfirm(null)}>Episodes</a>
+      <a href={home} aria-current={inHome ? 'page' : undefined} onClick={() => { setConfirm(null); setBrowsing(undefined); }}>Episodes</a>
       <a href="#/new" aria-current={hash === '#/new' ? 'page' : undefined} onClick={() => setConfirm(null)}>New episode</a>
+      <a href={topRated} aria-current={ranking ? 'page' : undefined}>Top-rated</a>
       <a href={trash} aria-current={inTrash ? 'page' : undefined} onClick={() => setConfirm(null)}>Trash</a>
     </nav>
     {notice && <p role="status">{notice}</p>}
@@ -93,26 +136,28 @@ export function EpisodeJournal({ store, scope, hash }: { store: EpisodeStore; sc
         if (episodeWasPurged(scope, row.id)) return;
         apply(row, expectedVersion);
         setNotice(message);
-        if (navigate && window.location.hash === hash) window.location.hash = home;
+        if (navigate && window.location.hash === hash) window.location.hash = id && !row.trashed_at ? episodeHref(row) : home;
       }}
-      clearNotice={() => setNotice('')} /> : <>
-      <h1>{inTrash ? 'Trash' : 'Episodes'}</h1>
-      {rows.length === 0 ? <p>{inTrash ? 'Trash is empty.' : 'No episodes yet.'}</p> : <ul className="episodes" aria-label={inTrash ? 'Trashed episodes' : 'Episodes'}>
+      clearNotice={() => setNotice('')} /> : inTrash ? <>
+      <h1>Trash</h1>
+      {rows.length === 0 ? <p>Trash is empty.</p> : <ul className="episodes" aria-label="Trashed episodes">
         {rows.map((row) => <li key={row.id}>
-          {inTrash ? <strong>{row.title}</strong> : <a href={edit + row.id}>{row.title}</a>}
+          <strong>{row.title}</strong>
           <p className="label">{periodLabel(row)}{row.season_id && ` · ${data.seasons.find((season) => season.id === row.season_id)?.name ?? 'Season'}`}</p>
-          {!inTrash && row.synopsis && <p>{row.synopsis}</p>}
-          {inTrash && <div className="episode-actions">
+          <div className="episode-actions">
             <button disabled={pending} onClick={() => void trashAction(row, false)}>Restore</button>
             <button disabled={pending} onClick={() => { setError(''); setConfirm(row); }}>Delete permanently</button>
-          </div>}
-          {inTrash && confirm?.id === row.id && confirm.version === row.version && <div className="delete-confirm" role="group" aria-label={`Confirm deletion of ${row.title}`}>
+          </div>
+          {confirm?.id === row.id && confirm.version === row.version && <div className="delete-confirm" role="group" aria-label={`Confirm deletion of ${row.title}`}>
             <p>Permanently delete “{row.title}”? This cannot be undone.</p>
             <div className="episode-actions"><button onClick={() => setConfirm(null)}>Cancel</button>
               <button disabled={pending} onClick={() => void trashAction(confirm, true)}>Confirm permanent deletion</button></div>
           </div>}
         </li>)}
       </ul>}
-    </>)}
+    </> : detailId !== null ? <EpisodeDetail row={rows.find((row) => row.id === detailId)} seasons={data.seasons} editHref={edit + detailId} /> :
+      ranking ? <TopRated rows={rows} seasons={data.seasons} /> :
+        <SeasonBrowser data={data} rows={rows} season={season} browse={(next) => { setSeasonError(''); setBrowsing(next); }}
+          manage={manageSeason} pending={seasonPending} error={seasonError} />)}
   </section>;
 }

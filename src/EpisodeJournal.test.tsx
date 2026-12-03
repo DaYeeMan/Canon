@@ -1,21 +1,28 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import App from './App';
 import type { CanonAuth } from './auth';
-import { EpisodeCreateConflict, matchesInitialSave, type Episode, type EpisodeStore } from './episodes';
+import { EpisodeCreateConflict, matchesInitialSave, type Episode, type EpisodeStore, type Season } from './episodes';
 import { createLocationStore } from './location';
 
 const button = (name: string) => screen.getByRole('button', { name });
 const change = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label, { exact: true }), { target: { value } });
 const value = (label: string) => (screen.getByLabelText(label, { exact: true }) as HTMLInputElement).value;
-function setup(hash = '#/', initial: Episode[] = []) {
+function setup(hash = '#/', initial: Episode[] = [], initialSeasons: Season[] = [{ id: 's', name: 'Small Hours' }], current: string | null = null) {
   window.history.replaceState(null, '', `/${hash}`);
   let notify!: (identity: string | null) => void;
   let rows = [...initial];
   let sequence = 0;
+  let seasons = [...initialSeasons];
   const store: EpisodeStore = {
-    load: vi.fn(async () => ({ episodes: [...rows], seasons: [{ id: 's', name: 'Small Hours' }] })),
+    load: vi.fn(async () => ({ episodes: [...rows], seasons: [...seasons], currentSeasonId: current })),
+    setCurrentSeason: vi.fn(async (id) => { current = id; return id; }),
+    createSeason: vi.fn(async (name) => { const season = { id: 'added', name }; seasons.push(season); return season; }),
+    renameSeason: vi.fn(async (id, name) => {
+      const season = { id, name }; seasons = seasons.map((entry) => entry.id === id ? season : entry); return season;
+    }),
+    deleteSeason: vi.fn(async (id) => { seasons = seasons.filter((season) => season.id !== id); return true; }),
     save: vi.fn(async (fields, base) => {
       const existing = rows.find((row) => row.id === base.id);
       if (base.version === null && existing) {
@@ -23,7 +30,8 @@ function setup(hash = '#/', initial: Episode[] = []) {
         throw new EpisodeCreateConflict(existing);
       }
       if (base.version !== null && (!existing || existing.version !== base.version || existing.trashed_at)) return null;
-      const next = { ...fields, id: base.id, version: base.version === null ? base.id : String(++sequence), trashed_at: null };
+      if (fields.season_id && !seasons.some(({ id }) => id === fields.season_id)) throw { code: '23503' };
+      const next = { ...fields, created_at: existing?.created_at ?? original.created_at, id: base.id, version: base.version === null ? base.id : String(++sequence), trashed_at: null };
       rows = [...rows.filter((row) => row.id !== next.id), next];
       return next;
     }),
@@ -36,7 +44,7 @@ function setup(hash = '#/', initial: Episode[] = []) {
   };
   const auth: CanonAuth = {
     subscribe(listener) { notify = listener; listener('owner'); return () => {}; },
-    journal: (id) => id === 'owner' ? store : { ...store, load: async () => ({ episodes: [], seasons: [] }) },
+    journal: (id) => id === 'owner' ? store : { ...store, load: async () => ({ episodes: [], seasons: [], currentSeasonId: null }) },
     signIn: vi.fn(), signOut: vi.fn(), requestReset: vi.fn(), verifyRecovery: vi.fn(),
   };
   const mount = () => render(<App auth={auth} location={createLocationStore()} />);
@@ -47,7 +55,7 @@ function setup(hash = '#/', initial: Episode[] = []) {
   return { view: mount(), mount, go, store, identity: (id: string | null) => act(() => notify(id)), changeRemote: (row: Episode) => { rows = [row]; } };
 }
 const original: Episode = { id: 'first', title: 'Original', synopsis: null, storyline: null, season_id: null,
-  period_kind: 'undated', period_start: null, period_end: null, trashed_at: null, version: 'old' };
+  period_kind: 'undated', period_start: null, period_end: null, trashed_at: null, version: 'old', rating: null, created_at: '2026-01-01T00:00:00Z' };
 
 beforeEach(() => localStorage.clear());
 afterEach(cleanup);
@@ -232,7 +240,7 @@ it('persists the same client UUID when a first save is retried after reopening t
   const raw = JSON.parse(localStorage.getItem(draftKey(null))!);
   expect(raw.episodeId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
   vi.mocked(app.store.save).mockImplementationOnce(async (fields, { id }) => {
-    app.changeRemote({ ...fields, id, version: id, trashed_at: null });
+    app.changeRemote({ ...original, ...fields, id, version: id, trashed_at: null });
     throw new Error('lost acknowledgement');
   });
   fireEvent.click(button('Save'));
@@ -305,4 +313,205 @@ it('does not put a purged episode back in the active list when an older save ack
   localStorage.setItem(`canon:purged:${JSON.stringify([JSON.stringify(['', 'owner']), id])}`, '1');
   await act(async () => finish());
   expect(screen.queryByText('Purged before acknowledgement')).toBeNull();
+});
+
+const title = (name: string) => screen.findByRole('heading', { name, level: 1 });
+const archiveSeasons = [{ id: 's', name: 'Small Hours' }, { id: 't', name: 'Making Maps' }];
+const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const archiveRow: Episode = { ...original, id: uuid(1), season_id: 's', title: 'Map in the rain', rating: 7,
+  synopsis: 'A paper map.', storyline: 'First paragraph.\n\nSecond paragraph.' };
+const date = (period_start: string) => ({ period_kind: 'day' as const, period_start, period_end: period_start });
+
+it('persists only explicit current-season choices across mounts, including after backfilling and moving a rated episode', async () => {
+  const app = setup('#/', [archiveRow], archiveSeasons, 't');
+  await title('Making Maps');
+  change('Browse season', 's');
+  await title('Small Hours');
+  expect(app.store.setCurrentSeason).not.toHaveBeenCalled();
+  fireEvent.click(button('Make current season'));
+  await screen.findByText('Current season saved.');
+  const link = `#/episode/${archiveRow.id}`;
+  fireEvent.click(screen.getByRole('link', { name: archiveRow.title }));
+  await title(archiveRow.title);
+  const editLink = screen.getByRole('link', { name: 'Edit episode' });
+  expect(editLink.getAttribute('href')).toBe(`#/edit/${archiveRow.id}`);
+  expect(window.location.hash).toBe(link);
+  fireEvent.click(editLink);
+  await screen.findByLabelText('Rating');
+  expect(value('Rating')).toBe('7');
+  change('Rating', '9');
+  change('Season', 't');
+  change('Period', 'day');
+  change('Day', '2025-12-02');
+  fireEvent.click(button('Save'));
+  await screen.findByText('Saved.');
+  await app.go('#/');
+  await title('Small Hours');
+  change('Browse season', 't');
+  expect(screen.getByRole('link', { name: archiveRow.title }).getAttribute('href')).toBe(link);
+  expect(app.store.setCurrentSeason).toHaveBeenCalledExactlyOnceWith('s');
+  app.view.unmount();
+  localStorage.clear();
+  app.mount();
+  await title('Small Hours');
+  await app.go(link);
+  await title(archiveRow.title);
+  expect(screen.getByText('A paper map.')).toBeTruthy();
+  expect(screen.getByText(/First paragraph/).textContent).toBe(archiveRow.storyline);
+  expect(screen.getByText('2025-12-02')).toBeTruthy();
+  expect(screen.getByText('9/10')).toBeTruthy();
+  expect(screen.getByText('Making Maps')).toBeTruthy();
+  await app.identity(null);
+  expect(screen.queryByText('A paper map.')).toBeNull();
+});
+
+it('orders dates and creation ties ahead of Undated in the no-season chart and index; chart inputs only switch preview', async () => {
+  const start = { ...archiveRow, ...date('2026-01-01'), id: uuid(2), title: 'Early', season_id: null };
+  const tie = { ...start, id: uuid(3), title: 'Later tie', created_at: '2026-01-02T00:00:00Z' };
+  const dash = { ...start, id: uuid(4), title: 'Unrated', rating: null, ...date('2026-01-02') };
+  const last = { ...original, id: uuid(5), title: 'Undated entry' };
+  const long = Array.from({ length: 30 }, (_, index) => ({ ...tie, ...date('2026-02-01'), id: uuid(index + 100), title: `Fictional ${index}` }));
+  setup('#/', [last, ...long, dash, tie, start], []);
+  await title('Unassigned');
+  const chart = screen.getByRole('group', { name: 'Episode ratings chart' });
+  const slots = within(chart).getAllByRole('button');
+  expect(slots).toHaveLength(34);
+  expect(slots.slice(0, 3).map((slot) => slot.getAttribute('aria-label'))).toEqual([
+    'Episode 1: Early, 7/10', 'Episode 2: Later tie, 7/10', 'Episode 3: Unrated, Not rated',
+  ]);
+  expect(slots[2].textContent).toContain('—');
+  expect(slots[2].querySelector('.rating-bar')).toBeNull();
+  expect(slots[0].querySelector('.rating-bar')).not.toBeNull();
+  const preview = screen.getByRole('region', { name: 'Episode preview' });
+  expect(chart.compareDocumentPosition(preview) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  const dated = screen.getByRole('list', { name: 'Dated episodes' });
+  expect(preview.compareDocumentPosition(dated) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(within(dated).getAllByRole('link').slice(0, 3).map((link) => link.getAttribute('href'))).toEqual([start, tie, dash].map(({ id }) => `#/episode/${id}`));
+  expect(within(screen.getByRole('list', { name: 'Undated episodes' })).getByRole('link').textContent).toContain(last.title);
+  fireEvent.click(slots[1]);
+  expect(within(preview).getByText(tie.title)).toBeTruthy();
+  // A touch tap activates the native button's click; the chart doesn't handle swipe as selection.
+  fireEvent.touchStart(slots[2]);
+  fireEvent.touchEnd(slots[2]);
+  fireEvent.click(slots[2]);
+  expect(within(preview).getByText(/Not rated/)).toBeTruthy();
+  fireEvent.keyDown(slots[2], { key: 'End' });
+  expect(document.activeElement).toBe(slots.at(-1));
+  expect(within(preview).getByText(last.title)).toBeTruthy();
+  expect(window.location.hash).toBe('#/');
+  fireEvent.click(within(preview).getByRole('link'));
+  await title(last.title);
+  expect(window.location.hash).toBe(`#/episode/${last.id}`);
+});
+
+it('ranks saved ratings across seasons from top navigation, excluding unrated and Trash, and allows clearing a rating', async () => {
+  const other = { ...archiveRow, id: uuid(2), title: 'Elsewhere', season_id: 't', rating: 8 };
+  const unassigned = { ...other, id: uuid(3), title: 'Unassigned winner', season_id: null, rating: 9 };
+  const gone = { ...other, id: uuid(4), title: 'Gone', rating: 10, trashed_at: '2026-02-01' };
+  const unrated = { ...other, id: uuid(5), title: 'No rating', rating: null };
+  const app = setup('#/', [archiveRow, other, unassigned, gone, unrated], archiveSeasons, 's');
+  await title('Small Hours');
+  const top = screen.getByRole('link', { name: 'Top-rated' });
+  expect(top.closest('nav')).toBeTruthy();
+  fireEvent.click(top);
+  await title('Top-rated');
+  const ranked = () => within(screen.getByRole('list', { name: 'Ranked episodes' })).getAllByRole('link').map((link) => link.getAttribute('href'));
+  expect(ranked()).toEqual([unassigned, other, archiveRow].map(({ id }) => `#/episode/${id}`));
+  await app.go(`#/edit/${other.id}`);
+  await screen.findByLabelText('Rating');
+  change('Rating', '');
+  fireEvent.click(button('Save'));
+  await screen.findByText('Saved.');
+  await app.go('#/top-rated');
+  expect(ranked()).toEqual([unassigned, archiveRow].map(({ id }) => `#/episode/${id}`));
+  await app.go(`#/episode/${gone.id}`);
+  expect(await screen.findByText('Episode not found.')).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'Trash' })).toBeTruthy();
+});
+
+it('manages named seasons without automatically choosing one, and will not delete a season containing even a trashed episode', async () => {
+  const app = setup('#/', [{ ...archiveRow, trashed_at: '2026-01-01' }], archiveSeasons, 's');
+  await title('Small Hours');
+  fireEvent.click(screen.getByText('Manage seasons'));
+  expect(screen.getByText('Move or permanently remove its episodes (including Trash) before deleting this season.')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Delete empty season' })).toBeNull();
+  change('New season name', 'New chapter');
+  fireEvent.click(button('Create season'));
+  await screen.findByText('Season created.');
+  change('Browse season', 'added');
+  await title('New chapter');
+  change('Season name', 'New title');
+  fireEvent.click(button('Rename season'));
+  await title('New title');
+  fireEvent.click(button('Delete empty season'));
+  expect(app.store.deleteSeason).not.toHaveBeenCalled();
+  fireEvent.click(button('Confirm season deletion'));
+  await title('Small Hours');
+  expect(app.store.deleteSeason).toHaveBeenCalledExactlyOnceWith('added');
+  expect(app.store.setCurrentSeason).not.toHaveBeenCalled();
+});
+
+it('recovers a pre-rating draft without clearing the saved rating', async () => {
+  localStorage.setItem(draftKey('first'), JSON.stringify({ version: original.version, fields: {
+    kind: 'undated', title: 'Earlier draft', synopsis: '', storyline: '', season: '', date: '', end: '',
+  } }));
+  const app = setup('#/edit/first', [{ ...original, rating: 6 }]);
+  await screen.findByDisplayValue('Earlier draft');
+  expect(value('Rating')).toBe('6');
+  fireEvent.click(button('Save'));
+  await screen.findByText('Saved.');
+  expect(app.store.save).toHaveBeenCalledWith(expect.objectContaining({ rating: 6 }), expect.any(Object));
+});
+
+it('recovers a draft after its selected season is deleted and saves in the displayed Unassigned scope', async () => {
+  const saved = { ...original, season_id: 't' };
+  const overlap = { ...original, id: uuid(1), title: 'Unassigned overlap', ...date('2026-05-01') };
+  const other = { ...overlap, id: uuid(2), title: 'Assigned overlap', season_id: 't' };
+  const route = '#/edit/first';
+  const app = setup(route, [saved, overlap, other], archiveSeasons, 't');
+  await screen.findByDisplayValue('Original');
+  change('Title', 'Draft title');
+  change('Storyline', 'First paragraph.\n\nSecond paragraph.');
+  change('Season', 's');
+  change('Period', 'day');
+  change('Day', '2026-05-01');
+  const snapshot = localStorage.getItem(draftKey('first'));
+  await app.go('#/');
+  change('Browse season', 's');
+  fireEvent.click(screen.getByText('Manage seasons'));
+  fireEvent.click(button('Delete empty season'));
+  fireEvent.click(button('Confirm season deletion'));
+  await screen.findByText('Season deleted.');
+  await app.go(route);
+  await screen.findByDisplayValue('Draft title');
+  expect(value('Season')).toBe('');
+  expect(screen.getByText(/season is no longer available.*unassigned/i)).toBeTruthy();
+  expect(screen.getByText('Unassigned overlap')).toBeTruthy();
+  expect(screen.queryByText('Assigned overlap')).toBeNull();
+  expect(localStorage.getItem(draftKey('first'))).toBe(snapshot);
+  expect(app.store.save).not.toHaveBeenCalled();
+  expect((await app.store.load()).episodes.find(({ id }) => id === saved.id)).toEqual(saved);
+  fireEvent.click(button('Save anyway'));
+  await screen.findByText('Saved.');
+  expect(app.store.save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    title: 'Draft title', storyline: 'First paragraph.\n\nSecond paragraph.', season_id: null,
+  }), expect.objectContaining({ id: saved.id, version: saved.version }));
+});
+
+it('refreshes after a selected season is deleted while the editor is open, without retrying the write', async () => {
+  const app = setup('#/edit/first', [original], archiveSeasons);
+  await screen.findByDisplayValue('Original');
+  change('Title', 'Draft after remote deletion');
+  change('Season', 's');
+  const snapshot = localStorage.getItem(draftKey('first'));
+  await app.store.deleteSeason('s');
+  fireEvent.click(button('Save'));
+  await screen.findByText(/season is no longer available.*unassigned/i);
+  expect(value('Season')).toBe('');
+  expect(value('Title')).toBe('Draft after remote deletion');
+  expect(localStorage.getItem(draftKey('first'))).toBe(snapshot);
+  expect(app.store.save).toHaveBeenCalledTimes(1);
+  fireEvent.click(button('Save'));
+  await screen.findByText('Saved.');
+  expect(app.store.save).toHaveBeenLastCalledWith(expect.objectContaining({ season_id: null }), expect.objectContaining({ version: original.version }));
 });

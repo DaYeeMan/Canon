@@ -1,0 +1,27 @@
+import type { Episode } from './episodes';
+
+export const episodeRoot = '#/episode/';
+export const episodeHref = (row: Episode) => episodeRoot + row.id;
+export const ratingLabel = (rating: number | null) => rating === null ? 'Not rated' : `${rating}/10`;
+const compare = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
+
+function creationOrder(a: Episode, b: Episode) {
+  // Postgres timestamps have microsecond precision; Date.parse preserves only milliseconds.
+  const fraction = (value: string) => (value.match(/:\d{2}\.(\d+)/)?.[1] ?? '').padEnd(6, '0').slice(3);
+  return Date.parse(a.created_at) - Date.parse(b.created_at) ||
+    compare(fraction(a.created_at), fraction(b.created_at)) || compare(a.id, b.id);
+}
+
+export function orderEpisodes(rows: Episode[]) {
+  return [...rows].sort((a, b) => {
+    if (a.period_start === b.period_start) return creationOrder(a, b);
+    if (a.period_start === null) return 1;
+    if (b.period_start === null) return -1;
+    return compare(a.period_start, b.period_start);
+  });
+}
+
+export function rankEpisodes(rows: Episode[]) {
+  return rows.filter((row): row is Episode & { rating: number } => !row.trashed_at && row.rating !== null)
+    .sort((a, b) => b.rating - a.rating || creationOrder(a, b));
+}

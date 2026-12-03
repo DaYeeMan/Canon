@@ -155,7 +155,7 @@ it('scopes journal reads and versioned writes to the selected identity, using on
   try {
     await auth.signIn(email, password);
     const store = auth.journal(user.id);
-    const fields = { title: 'Undated', synopsis: null, storyline: null, season_id: null,
+    const fields = { title: 'Undated', synopsis: null, storyline: null, season_id: null, rating: null,
       period_kind: 'undated' as const, period_start: null, period_end: null };
     const base = { ...fields, id: 'episode-id', version: 'earlier-version', trashed_at: null };
     await store.load();
@@ -165,7 +165,7 @@ it('scopes journal reads and versioned writes to the selected identity, using on
     expect(await store.move({ ...base, trashed_at: 'some-time' }, false)).toBeNull();
     expect(await store.purge({ ...base, trashed_at: 'some-time' })).toBe(false);
     const api = requests.filter((r) => r.url.pathname.startsWith('/rest/'));
-    expect(api.map((r) => r.method).sort()).toEqual(['DELETE', 'GET', 'GET', 'PATCH', 'PATCH', 'PATCH', 'POST']);
+    expect(api.map((r) => r.method).sort()).toEqual(['DELETE', 'GET', 'GET', 'GET', 'PATCH', 'PATCH', 'PATCH', 'POST']);
     expect(api.every((r) => r.auth === `Bearer ${token}`)).toBe(true);
     for (const request of api) {
       if (request.method === 'POST') expect(JSON.parse(request.body!)).toMatchObject({ id: base.id, version: base.id, owner_id: user.id, period_start: null, period_end: null });
