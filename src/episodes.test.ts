@@ -86,7 +86,7 @@ it('reads settings and archives as the signed-in owner, and scopes explicit seas
 });
 
 it('saves rating changes or clears via the same guarded episode update, not settings', async () => {
-  let rating: number | null = 8;
+  let rating: number | null = 7.5;
   const fetch: typeof globalThis.fetch = async (input, init) => {
     const url = new URL(String(input));
     expect(url.pathname).toBe('/rest/v1/canon_episodes');
@@ -100,7 +100,7 @@ it('saves rating changes or clears via the same guarded episode update, not sett
   const client = createClient('https://canon-test.example.invalid', 'sb_publishable_synthetic', { accessToken: async () => 'synthetic', global: { fetch } });
   const store = createEpisodeStore(client, owner);
   const base = { id, version: 'old', trashed_at: null };
-  expect((await store.save({ ...fields, rating }, base))?.rating).toBe(8);
+  expect((await store.save({ ...fields, rating }, base))?.rating).toBe(7.5);
   rating = null;
   expect((await store.save({ ...fields, rating }, base))?.rating).toBeNull();
 });

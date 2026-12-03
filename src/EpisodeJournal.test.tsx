@@ -654,3 +654,72 @@ it.each([['Browse season', 'seasons'], ['Episode ratings chart', 'episode rating
     expect(app.store.setCurrentSeason).not.toHaveBeenCalled();
   },
 );
+
+it('recovers invalid and decimal rating drafts, then saves and displays the exact rating', async () => {
+  const other = { ...archiveRow, id: uuid(2), title: 'Other score', rating: 7.4 };
+  const route = `#/edit/${archiveRow.id}`;
+  const app = setup(route, [archiveRow, other], archiveSeasons, 's');
+  await screen.findByLabelText('Rating');
+  change('Rating', '7.55');
+  await app.go('#/');
+  await app.go(route);
+  await screen.findByDisplayValue('7.55');
+  fireEvent.click(button('Save'));
+  expect(screen.getByRole('alert').textContent).toMatch(/one decimal place/);
+  expect(app.store.save).not.toHaveBeenCalled();
+  change('Rating', '7.5');
+  await app.go('#/');
+  await app.go(route);
+  await screen.findByDisplayValue('7.5');
+  fireEvent.click(button('Save'));
+  await title(archiveRow.title);
+  expect(screen.getByText('7.5/10')).toBeTruthy();
+  expect(app.store.save).toHaveBeenCalledWith(expect.objectContaining({ rating: 7.5 }), expect.objectContaining({ version: archiveRow.version }));
+  await app.go('#/');
+  expect(screen.getByRole('button', { name: /7\.5\/10/ }).querySelector<HTMLElement>('.rating-bar')?.style.height).toBe('75%');
+  await app.go('#/top-rated');
+  const ranked = within(screen.getByRole('list', { name: 'Ranked episodes' })).getAllByRole('link');
+  expect(ranked.map((link) => link.getAttribute('href'))).toEqual([archiveRow, other].map(({ id }) => `#/episode/${id}`));
+});
+
+it('keeps an accessible archive heading without showing the old summary or rating axis', async () => {
+  setup('#/', [archiveRow], archiveSeasons, 's');
+  expect((await title('Small Hours')).classList.contains('archive-sr')).toBe(true);
+  expect(screen.queryByText('Current season')).toBeNull();
+  expect(screen.queryByText('1 episode')).toBeNull();
+  expect(screen.queryByText('0')).toBeNull();
+  expect(screen.getByText('Season').parentElement?.contains(screen.getByRole('group', { name: 'Browse season' }))).toBe(true);
+});
+
+it('pages the chart to a measured slot including its inset and gap, even at the last edge', async () => {
+  setup('#/', Array.from({ length: 11 }, (_, i) => ({ ...archiveRow, id: uuid(i + 10) })), archiveSeasons, 's');
+  await title('Small Hours');
+  const viewport = screen.getByRole('group', { name: 'Episode ratings chart' });
+  const frame = viewport.parentElement!;
+  const track = viewport.firstElementChild!;
+  const slots = within(viewport).getAllByRole('button');
+  Object.defineProperty(frame, 'clientWidth', { value: 338 });
+  Object.defineProperties(viewport, {
+    clientWidth: { value: 250 },
+    scrollWidth: { get: () => 593 + (parseFloat(viewport.style.getPropertyValue('--strip-tail')) || 0) },
+  });
+  const rect = (x: number, width: number) => new DOMRect(x, 0, width, 80);
+  viewport.getBoundingClientRect = () => rect(62, 250);
+  track.getBoundingClientRect = () => rect(62 - viewport.scrollLeft, 593);
+  slots.forEach((slot, index) => { slot.getBoundingClientRect = () => rect(64 + 54 * index - viewport.scrollLeft, 49); });
+  const scrollBy = vi.fn(({ left = 0 }: ScrollToOptions) => {
+    viewport.scrollLeft = Math.max(0, Math.min(viewport.scrollWidth - viewport.clientWidth, viewport.scrollLeft + left));
+    fireEvent.scroll(viewport);
+  });
+  Object.defineProperty(viewport, 'scrollBy', { value: scrollBy });
+  fireEvent(window, new Event('resize'));
+  fireEvent.click(button('Scroll episode ratings right'));
+  expect(viewport.scrollLeft).toBe(216);
+  fireEvent.click(button('Scroll episode ratings right'));
+  expect(viewport.scrollLeft).toBe(378);
+  expect(screen.queryByRole('button', { name: 'Scroll episode ratings right' })).toBeNull();
+  fireEvent.click(button('Scroll episode ratings left'));
+  expect(viewport.scrollLeft).toBe(162);
+  expect(slots[0].getAttribute('aria-pressed')).toBe('true');
+  expect(window.location.hash).toBe('#/');
+});

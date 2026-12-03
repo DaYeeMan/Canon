@@ -12,12 +12,8 @@ export function SeasonBrowser({ data, rows, season, browse, manageHref, trashHre
 }) {
   const id = season?.id ?? null;
   const episodes = rows.filter((row) => row.season_id === id);
-  const isCurrent = id !== null && id === data.currentSeasonId;
   return <>
-    <div className="archive-heading">
-      <p className="archive-kicker">{isCurrent ? 'Current season' : 'Archive index'}</p>
-      <h1>{season?.name ?? 'Unassigned'}</h1><p className="season-count">{episodes.length} {episodes.length === 1 ? 'episode' : 'episodes'}</p>
-    </div>
+    <h1 className="archive-sr">{season?.name ?? 'Unassigned'}</h1>
     <div className="season-navigation">
       <p className="archive-kicker">Season</p>
       <ArchiveScrollStrip className="season-strip" label="Browse season" scrollLabel="seasons">
@@ -116,28 +112,25 @@ function SeasonEpisodes({ rows }: { rows: Episode[] }) {
     <section className="archive-chart" aria-labelledby="rating-heading">
       <h2 id="rating-heading">Episode ratings</h2>
       <p className="archive-sr" id="rating-instructions">Select an episode to preview it. Scroll for more, or use the arrow keys in the chart.</p>
-      <div className="rating-scale">
-        <div className="rating-axis" aria-hidden="true"><span>10</span><span>5</span><span>0</span></div>
-        <ArchiveScrollStrip className="rating-strip" label="Episode ratings chart" scrollLabel="episode ratings" describedBy="rating-instructions">
-          <div className="rating-slots">
-        {ordered.map((row, index) => <button key={row.id} type="button" className="rating-slot" tabIndex={index === current ? 0 : -1}
-          ref={(node) => { buttons.current[index] = node; }} aria-pressed={index === current}
-          aria-label={`Episode ${index + 1}: ${row.title}, ${ratingLabel(row.rating)}`}
-          onClick={() => setSelected(row.id)} onKeyDown={(event) => {
-            const next = { ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: ordered.length - 1 }[event.key];
-            if (next === undefined) return;
-            event.preventDefault();
-            const target = Math.min(ordered.length - 1, Math.max(0, next));
-            setSelected(ordered[target].id);
-            buttons.current[target]?.focus();
-          }}>
-          <span className="rating-track" aria-hidden="true">{row.rating === null ? <span className="rating-dash">—</span> :
-            <span className="rating-bar" data-low={row.rating === 1 || undefined} style={{ height: `${row.rating * 10}%` }}><span>{row.rating}</span></span>}</span>
-          <span className="rating-number" aria-hidden="true">E{index + 1}</span>
-        </button>)}
-          </div>
-        </ArchiveScrollStrip>
-      </div>
+      <ArchiveScrollStrip className="rating-strip" label="Episode ratings chart" scrollLabel="episode ratings" describedBy="rating-instructions" snapSlots>
+        <div className="rating-slots">
+          {ordered.map((row, index) => <button key={row.id} type="button" className="rating-slot" tabIndex={index === current ? 0 : -1}
+            ref={(node) => { buttons.current[index] = node; }} aria-pressed={index === current}
+            aria-label={`Episode ${index + 1}: ${row.title}, ${ratingLabel(row.rating)}`}
+            onClick={() => setSelected(row.id)} onKeyDown={(event) => {
+              const next = { ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: ordered.length - 1 }[event.key];
+              if (next === undefined) return;
+              event.preventDefault();
+              const target = Math.min(ordered.length - 1, Math.max(0, next));
+              setSelected(ordered[target].id);
+              buttons.current[target]?.focus();
+            }}>
+            <span className="rating-track" aria-hidden="true">{row.rating === null ? <span className="rating-dash">—</span> :
+              <span className="rating-bar" data-low={row.rating < 2 || undefined} style={{ height: `${row.rating * 10}%` }}><span>{row.rating}</span></span>}</span>
+            <span className="rating-number" aria-hidden="true">E{index + 1}</span>
+          </button>)}
+        </div>
+      </ArchiveScrollStrip>
     </section>
     <section className="archive-preview" aria-label="Episode preview" aria-live="polite">
       <a href={episodeHref(preview)} aria-label={`Open episode ${current + 1}: ${preview.title}`} aria-describedby="preview-context" className="archive-preview-link">

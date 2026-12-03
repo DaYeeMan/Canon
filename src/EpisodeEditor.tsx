@@ -4,6 +4,9 @@ import { draftKey, episodeWasPurged, purgeKey, readEpisodeDraft, removeMatchingD
 import { ratingLabel } from './archive';
 import { coverageFor, dateRange, periodFor, periodKinds, periodLabel, type PeriodKind } from './periods';
 
+const ratingHelp = 'Enter a rating from 1 to 10 with at most one decimal place (for example, 7.5), or leave it blank.';
+const validRating = (value: string) => /^(?:[1-9](?:\.[0-9])?|10(?:\.0)?)?$/.test(value);
+
 const periodNames = { undated: 'Undated', day: 'Day', week: 'Week (Monday–Sunday)', month: 'Month', custom: 'Custom range' };
 function formFor(row?: Episode, defaultSeason?: string | null): Draft {
   const kind = row?.period_kind ?? 'undated';
@@ -18,7 +21,7 @@ function Copy({ fields, data }: { fields: Fields; data: JournalData }) {
     <dt>Episode Synopsis</dt><dd>{fields.synopsis || '—'}</dd>
     <dt>Storyline</dt><dd>{fields.storyline || '—'}</dd>
     <dt>Season</dt><dd>{data.seasons.find(({ id }) => id === fields.season)?.name ?? 'Unassigned'}</dd>
-    {fields.rating !== undefined && <><dt>Rating</dt><dd>{ratingLabel(fields.rating ? Number(fields.rating) : null)}</dd></>}
+    {fields.rating !== undefined && <><dt>Rating</dt><dd>{validRating(fields.rating.trim()) ? ratingLabel(fields.rating.trim() ? Number(fields.rating) : null) : fields.rating}</dd></>}
     <dt>Period</dt><dd>{period ? periodLabel(period) : `${periodNames[fields.kind]}: ${fields.date} ${fields.end}`}</dd>
   </dl>;
 }
@@ -68,8 +71,10 @@ export function EpisodeEditor({ id, scope, data, store, refresh, purgedIds, onCu
   const missingSeason = !!fields.season && seasonId === null;
   const period = periodFor(fields.kind, fields.date, fields.end);
   const rating = fields.rating ?? current?.rating?.toString() ?? '';
-  const saveFields: EpisodeFields | null = period && fields.title.trim() ? { ...period, title: fields.title.trim(),
-    synopsis: fields.synopsis || null, storyline: fields.storyline || null, season_id: seasonId, rating: rating ? Number(rating) : null } : null;
+  const ratingText = rating.trim();
+  const ratingInvalid = !validRating(ratingText);
+  const saveFields: EpisodeFields | null = period && fields.title.trim() && !ratingInvalid ? { ...period, title: fields.title.trim(),
+    synopsis: fields.synopsis || null, storyline: fields.storyline || null, season_id: seasonId, rating: ratingText ? Number(ratingText) : null } : null;
   const changed = !!current && (draft.version !== null ? draft.version !== current.version
     : !!id || !saveFields || !matchesInitialSave(current, saveFields));
   const unavailable = !current && (id !== null || draft.version !== null || stale);
@@ -137,7 +142,7 @@ export function EpisodeEditor({ id, scope, data, store, refresh, purgedIds, onCu
   async function mutate(action: 'save' | 'trash') {
     if (locked.current || blocked || (target && episodeWasPurged(scope, target))) return;
     if (action === 'save' && !saveFields) {
-      setError(!fields.title.trim() ? 'Enter a title.' : 'Choose a valid period. The end date cannot be before the start date.');
+      setError(!fields.title.trim() ? 'Enter a title.' : ratingInvalid ? ratingHelp : 'Choose a valid period. The end date cannot be before the start date.');
       return;
     }
     if (action === 'trash' && !current) return;
@@ -226,10 +231,11 @@ export function EpisodeEditor({ id, scope, data, store, refresh, purgedIds, onCu
               value={fields.date} onChange={(e) => change('date', e.target.value)} /></label>}
           {fields.kind === 'custom' && <label>End date<input type="date" required min={fields.date || undefined} value={fields.end} onChange={(e) => change('end', e.target.value)} /></label>}
           {period?.period_start && <p className="label">{periodLabel(period)}</p>}
-          <label>Rating<select value={rating} onChange={(event) => change('rating', event.target.value)}>
-            <option value="">Not rated</option>
-            {Array.from({ length: 10 }, (_, index) => <option key={index + 1}>{index + 1}</option>)}
-          </select></label>
+          <div className="episode-rating-field">
+            <label>Rating<input inputMode="decimal" value={rating} aria-describedby="episode-rating-help"
+              aria-invalid={ratingInvalid || undefined} onChange={(event) => change('rating', event.target.value)} /></label>
+            <p className="label" id="episode-rating-help">{ratingHelp}</p>
+          </div>
           <div aria-live="polite">{!!coverage?.covered && <div className="period-coverage">
             <p>{coverage.covered === coverage.total ? 'Full' : 'Partial'} coverage: {coverage.covered} of {coverage.total} {coverage.total === 1 ? 'day' : 'days'}</p>
             <p>Covered dates: {coverage.dates.map(({ start, end }) => <mark key={start}>{dateRange(start, end)}</mark>)}</p>

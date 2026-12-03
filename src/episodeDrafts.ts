@@ -10,7 +10,7 @@ function isFields(value: unknown): value is DraftFields {
   const { kind, rating } = value as DraftFields;
   return ['title', 'synopsis', 'storyline', 'season', 'date', 'end'].every(
     (key) => typeof (value as Record<string, unknown>)[key] === 'string') && periodKinds.includes(kind) &&
-    (rating === undefined || typeof rating === 'string' && /^(?:[1-9]|10)?$/.test(rating));
+    (rating === undefined || typeof rating === 'string');
 }
 
 export function readEpisodeDraft(key: string): { draft: EpisodeDraft | null; raw: string | null } {
