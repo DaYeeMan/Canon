@@ -1,4 +1,7 @@
-import { useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import type { CanonAuth } from './auth';
+import { requestRoute, resetRoute, type createLocationStore } from './location';
+import { PasswordRequest, Recovery, SignIn } from './AuthViews';
 
 const season = 'Small Hours';
 const seasonLink = '#/';
@@ -9,17 +12,46 @@ const episodes = [
   { id: 'blue-hour', title: 'Blue Hour', synopsis: 'The first evening warm enough to sit outside.' },
 ];
 
-function subscribe(notify: () => void) {
-  window.addEventListener('hashchange', notify);
-  return () => window.removeEventListener('hashchange', notify);
+export default function App({ auth, location }: { auth: CanonAuth | null; location: ReturnType<typeof createLocationStore> }) {
+  const route = useSyncExternalStore(location.subscribe, location.getSnapshot);
+  let view;
+  if (!auth) view = <section className="auth"><h1>Sign-in unavailable</h1><p>Canon authentication is not configured.</p></section>;
+  else if (route.hash === resetRoute) view = <Recovery key={route.revision} auth={auth} token={route.recoveryToken} />;
+  else if (route.hash === requestRoute) view = <PasswordRequest auth={auth} />;
+  else view = <JournalGate auth={auth} hash={route.hash} />;
+  return <>
+    <header className="page-header"><div className="wrap header-content"><span className="brand">Canon</span></div></header>
+    <main className="wrap">{view}</main>
+  </>;
 }
 
-function getHash() {
-  return window.location.hash;
+function JournalGate({ auth, hash }: { auth: CanonAuth; hash: string }) {
+  const [signedIn, setSignedIn] = useState<boolean | null>(null);
+  const [request, setRequest] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => auth.subscribe(setSignedIn), [auth]);
+
+  async function signOut() {
+    setLeaving(true);
+    setFailed(false);
+    try { await auth.signOut(); setSignedIn(false); }
+    catch { setFailed(true); }
+    finally { setLeaving(false); }
+  }
+
+  if (leaving) return <p role="status">Signing out…</p>;
+  if (signedIn === null) return <p role="status">Checking session…</p>;
+  if (!signedIn) return request ? <PasswordRequest auth={auth} back={() => setRequest(false)} />
+    : <SignIn auth={auth} forgot={() => setRequest(true)} />;
+  if (failed) return <section className="auth"><h1>Sign-out incomplete</h1><p role="alert">Could not sign out. Try again.</p><button onClick={signOut}>Retry sign out</button></section>;
+  return <>
+    <div className="journal-actions"><span>Synthetic data only</span><button onClick={signOut}>Sign out</button></div>
+    <Journal hash={hash} />
+  </>;
 }
 
-export default function App() {
-  const hash = useSyncExternalStore(subscribe, getHash);
+function Journal({ hash }: { hash: string }) {
   const showSeason = hash === '' || hash === seasonLink;
   const episode = hash.startsWith(episodeRoot)
     ? episodes.find(({ id }) => episodeRoot + id === hash)
@@ -27,13 +59,6 @@ export default function App() {
 
   return (
     <>
-      <header className="page-header">
-        <div className="wrap header-content">
-          <a href={seasonLink} className="brand" aria-label="Canon season home">Canon</a>
-          <span>Synthetic data only</span>
-        </div>
-      </header>
-      <main className="wrap">
         {showSeason ? (
           <>
             <p className="label">Season 01</p>
@@ -60,7 +85,6 @@ export default function App() {
             ) : <h1>Episode not found</h1>}
           </article>
         )}
-      </main>
     </>
   );
 }
