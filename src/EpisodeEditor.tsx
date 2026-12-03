@@ -1,6 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { EpisodeCreateConflict, matchesInitialSave, type Episode, type EpisodeFields, type EpisodeStore, type JournalData } from './episodes';
 import { draftKey, episodeWasPurged, purgeKey, readEpisodeDraft, removeMatchingDraft, type DraftFields as Fields, type EpisodeDraft as Draft } from './episodeDrafts';
+import { PHOTO_LIMIT, type PhotoChange } from './photos';
+import { PhotoWorkStopped, StalePhotos, uploadQueuedPhoto, type QueuedPhoto } from './photoUploads';
+import { PhotoEditor } from './PhotoEditor';
 import { ratingLabel } from './archive';
 import { coverageFor, dateRange, periodFor, periodKinds, periodLabel, type PeriodKind } from './periods';
 
@@ -28,7 +31,7 @@ function Copy({ fields, data }: { fields: Fields; data: JournalData }) {
 
 export function EpisodeEditor({ id, scope, data, store, refresh, purgedIds, onCurrent, onSaved, clearNotice }: {
   id: string | null; scope: string; data: JournalData; store: EpisodeStore; refresh: () => Promise<void>;
-  purgedIds: ReadonlySet<string>; onCurrent: (row: Episode) => void;
+  purgedIds: ReadonlySet<string>; onCurrent: (row: Episode, expectedVersion?: string | null) => void;
   onSaved: (row: Episode, message: string, navigate: boolean, expectedVersion: string | null) => void; clearNotice: () => void;
 }) {
   const key = draftKey(scope, id);
@@ -43,6 +46,9 @@ export function EpisodeEditor({ id, scope, data, store, refresh, purgedIds, onCu
   const [error, setError] = useState('');
   const [stale, setStale] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [queue, setQueue] = useState<QueuedPhoto[]>([]);
+  const [navigationWarning, setNavigationWarning] = useState(false);
+  const pageEpoch = useRef(0);
   const raw = useRef(initial.raw);
   const locked = useRef(false);
   const active = useRef(false);
@@ -50,6 +56,40 @@ export function EpisodeEditor({ id, scope, data, store, refresh, purgedIds, onCu
     active.current = true;
     return () => { active.current = false; };
   }, []);
+  const hasQueuedPhotos = queue.length > 0;
+  useLayoutEffect(() => {
+    if (!hasQueuedPhotos) return;
+    function beforeUnload(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      event.returnValue = true;
+    }
+    function pageHide() {
+      // A history-cache restore must not resume a batch from before the page left.
+      pageEpoch.current++;
+      setQueue([]);
+    }
+    function guardLink(event: MouseEvent) {
+      if (!locked.current || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>('a[href^="#"]') : null;
+      if (!link || link.hash === window.location.hash || (link.target && link.target !== '_self') || link.hasAttribute('download')) return;
+      event.preventDefault();
+      setNavigationWarning(true);
+    }
+    window.addEventListener('beforeunload', beforeUnload);
+    window.addEventListener('pagehide', pageHide);
+    window.addEventListener('click', guardLink, true);
+    return () => {
+      window.removeEventListener('beforeunload', beforeUnload);
+      window.removeEventListener('pagehide', pageHide);
+      window.removeEventListener('click', guardLink, true);
+    };
+  }, [hasQueuedPhotos]);
+
+  function photoWorkIsCurrent() {
+    const hash = window.location.hash;
+    const epoch = pageEpoch.current;
+    return () => active.current && pageEpoch.current === epoch && window.location.hash === hash;
+  }
   const target = id ?? draft.episodeId;
   const current = data.episodes.find((row) => row.id === target);
   const purged = !!target && (purgedIds.has(target) || otherTabPurge === target || episodeWasPurged(scope, target));
@@ -107,6 +147,7 @@ export function EpisodeEditor({ id, scope, data, store, refresh, purgedIds, onCu
     } catch { setError('Could not discard the draft from browser storage.'); return; }
     setDraft(formFor(id ? current : undefined, id === null ? data.currentSeasonId : null));
     setHasDraft(false);
+    setQueue([]);
     setRecovered(false);
     setStale(false);
     setError('');
@@ -139,6 +180,93 @@ export function EpisodeEditor({ id, scope, data, store, refresh, purgedIds, onCu
     try { await refresh(); }
     catch { setError('Could not load the newer copy. Your edits are still here; try refreshing the saved copy again.'); }
   }
+  async function photoConflict() {
+    if (!active.current) return;
+    setStale(true);
+    setShowUnavailableDraft(true);
+    await refreshCopy();
+  }
+  function selectPhotos(files: File[]) {
+    const occupied = new Set([...(current?.photos ?? []).filter(({ state }) => state !== 'removing').map(({ id }) => id), ...queue.map(({ id }) => id)]).size;
+    const capacity = Math.max(0, PHOTO_LIMIT - occupied);
+    setError(files.length > capacity ? 'Only eight photos fit in an episode. Extra files were not added.' : '');
+    setQueue([...queue, ...files.slice(0, capacity).map((file): QueuedPhoto => ({ file, id: crypto.randomUUID(), done: new Set() }))]);
+  }
+  function acknowledgePhoto(previous: Episode, next: Episode, updateTextDraft: boolean) {
+    onCurrent(next, previous.version);
+    if (!active.current) return;
+    if (updateTextDraft && hasDraft) persist({ ...draft, version: next.version });
+    else setDraft((value) => ({ ...value, version: next.version }));
+  }
+  async function uploadJobs(start: Episode, jobs: QueuedPhoto[], updateTextDraft: boolean, canContinue: () => boolean) {
+    let row = start;
+    let failed = false;
+    for (const job of jobs) {
+      try {
+        row = await uploadQueuedPhoto(store.photos!, row, job, (next) => {
+          acknowledgePhoto(row, next, updateTextDraft);
+          row = next;
+        }, () => canContinue() && !episodeWasPurged(scope, start.id));
+        if (active.current) setQueue((remaining) => remaining.filter(({ id }) => id !== job.id));
+      } catch (problem) {
+        if (problem instanceof PhotoWorkStopped || !canContinue()) return { row, failed: true };
+        failed = true;
+        setQueue((remaining) => remaining.map((item) => item.id === job.id ? { ...item, failed: true } : item));
+        if (problem instanceof StalePhotos) { await photoConflict(); break; }
+      }
+    }
+    return { row, failed };
+  }
+  async function retryPhoto(job: QueuedPhoto) {
+    if (!current || !store.photos || locked.current || blocked) return;
+    locked.current = true;
+    setBusy(true);
+    setNavigationWarning(false);
+    setError('');
+    const canContinue = photoWorkIsCurrent();
+    try {
+      const { row, failed } = await uploadJobs(current, [job], true, canContinue);
+      if (!active.current) return;
+      if (failed) setError('The upload did not finish. Your saved text and other photos are unchanged.');
+      else onSaved(row, 'Photo uploaded.', false, row.version);
+    } finally { locked.current = false; if (active.current) setBusy(false); }
+  }
+  async function editPhotos(action: PhotoChange) {
+    const photos = store.photos;
+    if (!current || !photos || locked.current || blocked) return;
+    locked.current = true;
+    setBusy(true);
+    setNavigationWarning(false);
+    setError('');
+    clearNotice();
+    let row = current;
+    async function commit(operation: PhotoChange) {
+      const result = await photos!.change(row, operation);
+      if (!result) throw new StalePhotos();
+      const next = { ...row, ...result };
+      acknowledgePhoto(row, next, true);
+      row = next;
+    }
+    try {
+      if (action.operation !== 'sweep') await commit(action);
+      if (active.current && (action.operation === 'remove' || action.operation === 'sweep')) {
+        const photo = row.photos?.find(({ id }) => id === action.photo);
+        if (!photo || photo.state !== 'removing') throw new StalePhotos();
+        await photos.remove(photo);
+        if (active.current) await commit({ operation: 'sweep', photo: photo.id });
+      }
+      if (active.current) onSaved(row, 'Photos updated.', false, row.version);
+    } catch (problem) {
+      if (!active.current) return;
+      if (problem instanceof StalePhotos) await photoConflict();
+      else setError('Could not finish the photo change. Retry or reload the saved episode.');
+    } finally { locked.current = false; if (active.current) setBusy(false); }
+  }
+  function acceptSavedText(row: Episode, episodeId?: string) {
+    setDraft({ ...formFor(row), episodeId });
+    setHasDraft(false);
+    setRecovered(false);
+  }
   async function mutate(action: 'save' | 'trash') {
     if (locked.current || blocked || (target && episodeWasPurged(scope, target))) return;
     if (action === 'save' && !saveFields) {
@@ -148,20 +276,36 @@ export function EpisodeEditor({ id, scope, data, store, refresh, purgedIds, onCu
     if (action === 'trash' && !current) return;
     locked.current = true;
     setBusy(true);
+    setNavigationWarning(false);
     setError('');
     clearNotice();
     const submission = action === 'save' && !id && !draft.episodeId ? persist(draft) : draft;
     const expected = raw.current;
+    const canContinue = photoWorkIsCurrent();
     try {
       const base = current && submission.version !== null ? current : { id: submission.episodeId!, version: null };
       const row = action === 'trash' ? await store.move(current!, true) : await store.save(saveFields!, base);
       // Reconcile the exact submitted storage snapshot even if navigation or
       // sign-out unmounted the editor while the request was in flight.
       if (row && action === 'save' && expected !== null) {
-        try { removeMatchingDraft(key, expected); }
+        try { if (removeMatchingDraft(key, expected)) raw.current = null; }
         catch { /* The server save still succeeded. A create retry has the same UUID. */ }
       }
-      if (row) {
+      if (row && action === 'save' && store.photos && queue.length) {
+        if (!canContinue()) {
+          if (active.current) acceptSavedText(row, submission.episodeId);
+          onSaved(row, 'Text saved. Photo uploads were interrupted.', false, base.version);
+          return;
+        }
+        onCurrent(row, base.version);
+        acceptSavedText(row, submission.episodeId);
+        const { row: finished, failed } = await uploadJobs(row, queue.filter((job) => !job.failed), false, canContinue);
+        if (!canContinue()) {
+          onSaved(finished, 'Text saved. Photo uploads were interrupted.', false, finished.version);
+        } else if (failed || queue.some((job) => job.failed)) {
+          onSaved(finished, 'Text saved. Some photos did not upload.', false, finished.version);
+        } else onSaved(finished, 'Saved.', true, finished.version);
+      } else if (row) {
         onSaved(row, action === 'save' ? 'Saved.' : 'Moved to Trash.', active.current, action === 'trash' ? current!.version : base.version);
       } else if (active.current) {
         if (!current) { setError('Could not confirm the save. Your draft is still here.'); return; }
@@ -241,9 +385,12 @@ export function EpisodeEditor({ id, scope, data, store, refresh, purgedIds, onCu
             <p>Covered dates: {coverage.dates.map(({ start, end }) => <mark key={start}>{dateRange(start, end)}</mark>)}</p>
             <p>Overlapping episodes:</p><ul>{coverage.titles.map((title, index) => <li key={`${title}:${index}`}>{title}</li>)}</ul>
           </div>}</div>
+          {store.photos && <PhotoEditor photos={current?.photos ?? []} queue={queue} disabled={busy || blocked} select={selectPhotos}
+            unqueue={(id) => setQueue((items) => items.filter((job) => job.id !== id))} retry={(job) => void retryPhoto(job)} change={(action) => void editPhotos(action)} />}
         </div>
       </fieldset>
       {error && <p role="alert">{error}</p>}
+      {busy && navigationWarning && <p role="status">Wait for the photo save to finish before navigating.</p>}
       <div className="episode-actions">
         <button type="submit" disabled={busy || blocked}>{busy ? 'Working…' : coverage?.covered ? 'Save anyway' : 'Save'}</button>
         {current && !blocked && <button className="text-button" type="button" disabled={busy} onClick={() => void mutate('trash')}>Move to Trash</button>}

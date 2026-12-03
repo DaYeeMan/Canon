@@ -1,6 +1,8 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { episodeHref, orderEpisodes, orderSeasons, rankEpisodes, ratingLabel } from './archive';
 import type { Episode, JournalData, Season } from './episodes';
+import { EpisodePhotos, PrivatePhoto } from './EpisodePhotos';
+import { coverPhoto } from './photos';
 import { periodLabel } from './periods';
 import { ArchiveScrollStrip } from './ArchiveScrollStrip';
 
@@ -150,7 +152,7 @@ function SeasonEpisodes({ rows, ordinal }: { rows: Episode[]; ordinal: string })
     </section>
     <section className="archive-preview" aria-label="Episode preview" aria-live="polite">
       <a href={episodeHref(preview)} aria-label={`Open episode ${current + 1}: ${preview.title}`} aria-describedby="preview-context" className="archive-preview-link">
-        <Thumbnail />
+        <Thumbnail row={preview} />
         <div className="preview-copy">
           <p id="preview-context" className="preview-meta">
             <span className="archive-kicker">Episode {String(current + 1).padStart(2, '0')}</span>
@@ -171,10 +173,10 @@ function SeasonEpisodes({ rows, ordinal }: { rows: Episode[]; ordinal: string })
   </>;
 }
 
-function Thumbnail() {
-  return <span className="archive-thumbnail" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false">
-    <path d="M6 3h8l4 4v14H6z M14 3v5h4 M9 12h6 M9 16h6" />
-  </svg></span>;
+function Thumbnail({ row }: { row: Episode }) {
+  const cover = coverPhoto(row.photos);
+  const placeholder = <svg viewBox="0 0 24 24" focusable="false"><path d="M6 3h8l4 4v14H6z M14 3v5h4 M9 12h6 M9 16h6" /></svg>;
+  return <span className="archive-thumbnail" aria-hidden="true">{cover ? <PrivatePhoto key={cover.id} path={cover.thumbnail_path} alt="" fallback={placeholder} /> : placeholder}</span>;
 }
 
 function EpisodeRows({ rows, label, offset = 0, seasons }: { rows: Episode[]; label: string; offset?: number; seasons?: Season[] }) {
@@ -185,7 +187,7 @@ function EpisodeRows({ rows, label, offset = 0, seasons }: { rows: Episode[]; la
       return <li key={row.id}>
         <a href={episodeHref(row)} aria-label={row.title} aria-describedby={`${row.synopsis ? `${context}-synopsis ` : ''}${meta ? `${context}-meta` : ''}`.trim() || undefined}>
           <span className="row-number" aria-hidden="true">{String(offset + index + 1).padStart(2, '0')}</span>
-          <Thumbnail />
+          <Thumbnail row={row} />
           <span className="row-copy"><strong>{row.title}</strong>
             {row.synopsis && <span className="row-synopsis" id={`${context}-synopsis`}>{row.synopsis}</span>}</span>
           <span className="row-meta" id={`${context}-meta`}>{meta}</span>
@@ -231,6 +233,7 @@ export function EpisodeDetail({ row, seasons, editHref, backHref }: {
         <h2 className="archive-kicker" id="story-heading">Storyline</h2>
         <div className="detail-storyline">{row.storyline}</div>
       </section>}
+      <EpisodePhotos photos={row.photos ?? []} episodeHref={episodeHref(row)} gallery={false} />
     </article>}
   </section>;
 }

@@ -1,13 +1,15 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { createPhotoStore, type Photo, type PhotoStore } from './photos';
 import type { Period } from './periods';
 
 export type EpisodeFields = Period & { title: string; synopsis: string | null; storyline: string | null; season_id: string | null; rating: number | null };
-export type Episode = EpisodeFields & { id: string; version: string; created_at: string; trashed_at: string | null };
-export type EpisodeBase = Pick<Episode, 'id' | 'version' | 'trashed_at'>;
+export type Episode = EpisodeFields & { id: string; version: string; created_at: string; trashed_at: string | null; photos?: Photo[]; photo_purge_started?: boolean };
+export type EpisodeBase = Pick<Episode, 'id' | 'version' | 'trashed_at' | 'photos'>;
 export type EpisodeCreation = { id: string; version: null };
 export type Season = { id: string; name: string; created_at: string };
 export type JournalData = { episodes: Episode[]; seasons: Season[]; currentSeasonId: string | null };
 export interface EpisodeStore {
+  photos?: PhotoStore;
   load(): Promise<JournalData>;
   setCurrentSeason(id: string | null): Promise<string | null>;
   createSeason(name: string): Promise<Season>;
@@ -32,9 +34,10 @@ export function matchesInitialSave(row: Episode, fields: EpisodeFields) {
     row.storyline === fields.storyline && row.rating === fields.rating && row.season_id === fields.season_id && row.period_kind === fields.period_kind &&
     row.period_start === fields.period_start && row.period_end === fields.period_end;
 }
-const columns = 'id,version,title,synopsis,storyline,season_id,period_kind,period_start,period_end,trashed_at,rating,created_at';
+const columns = 'id,version,title,synopsis,storyline,season_id,period_kind,period_start,period_end,trashed_at,rating,created_at,photo_purge_started,photos:canon_episode_photos(id,position,is_cover,state,display_path,thumbnail_path)';
 
 export function createEpisodeStore(client: SupabaseClient, identity: string): EpisodeStore {
+  const photos = createPhotoStore(client);
   const settings = () => client.from('canon_journal_settings');
   const seasons = () => client.from('canon_seasons');
   type Settings = { current_season_id: string | null };
@@ -66,6 +69,7 @@ export function createEpisodeStore(client: SupabaseClient, identity: string): Ep
     return data;
   }
   return {
+    photos,
     async load() {
       const [episodes, seasons, currentSeasonId] = await Promise.all([
         list<Episode>('canon_episodes', columns), list<Season>('canon_seasons', 'id,name,created_at'), loadCurrentSeason(),
@@ -112,8 +116,23 @@ export function createEpisodeStore(client: SupabaseClient, identity: string): Ep
     },
     move: (base, trash) => update(base, { trashed_at: trash ? new Date().toISOString() : null }, !trash),
     async purge(base) {
+      if (!base.trashed_at) return false;
+      let revision = base;
+      if (base.photos?.length) {
+        const started = await photos.change(revision, { operation: 'purge' });
+        if (!started) return false;
+        revision = { ...revision, ...started };
+        try {
+          for (const photo of started.photos) {
+            await photos.remove(photo);
+            const result = await photos.change(revision, { operation: 'sweep', photo: photo.id });
+            if (!result) return false;
+            revision = { ...revision, ...result };
+          }
+        } catch { throw new PhotoDeletionBlocked(); }
+      }
       const { data, error } = await episodes().delete().eq('owner_id', identity).eq('id', base.id)
-        .eq('version', base.version).not('trashed_at', 'is', null).select('id');
+        .eq('version', revision.version).not('trashed_at', 'is', null).select('id');
       if (error?.code === '23001' || error?.code === '23503') throw new PhotoDeletionBlocked();
       if (error) throw error;
       return data.length === 1;
