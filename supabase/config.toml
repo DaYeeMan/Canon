@@ -1,0 +1,4 @@
+project_id = "canon"
+
+[auth]
+enable_signup = false
