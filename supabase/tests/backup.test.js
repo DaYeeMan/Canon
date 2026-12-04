@@ -18,7 +18,13 @@ const webp = Uint8Array.from(Buffer.from('UklGRi4AAABXRUJQVlA4ICIAAAAwAQCdASoBAA
 let db, destination;
 const run = uuid(40), alternate = uuid(41), spare = uuid(42), fingerprint = 'b'.repeat(64);
 const empty = { version: 1, seasons: [], settings: null, episodes: [] };
-const as = (conn, role, uid = '') => conn.exec(`reset role; set request.jwt.claim.sub to '${uid}'; set role ${role}`);
+async function as(conn, role, uid) {
+  await conn.exec('reset role');
+  await conn.query("select set_config('request.jwt.claims', $1, false)", [JSON.stringify({
+    role, sub: uid, aal: uid && role === 'authenticated' ? 'aal2' : undefined,
+  })]);
+  await conn.exec(`set role ${role}`);
+}
 const snapshot = async (conn) => (await conn.query('select canon_backup_snapshot() as value')).rows[0].value;
 const restore = async (action, archive, conn = destination, id = run, who = target, sha = fingerprint) =>
   (await conn.query('select canon_backup_restore($1,$2,$3,$4,$5::jsonb) as value', [action, id, who, sha, JSON.stringify(archive)])).rows[0].value;
