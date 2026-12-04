@@ -63,19 +63,66 @@ button:focus-visible, input:focus-visible { outline: 2px solid #9c3a2c; outline-
 .episode-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; }
 .episode-journal { overflow-wrap: anywhere; }
 .episode-journal [role="alert"] { color: #8d3025; }
-.episode-form { min-inline-size: 0; display: grid; gap: 1.25rem; margin: 1.35rem 0; padding: 0; border: 0; }
-.episode-form > div, .episode-form label { min-width: 0; display: grid; align-content: start; gap: 0.5rem; }
-.episode-form > div { gap: 1rem; }
-.episode-form label { font-weight: 650; }
-.episode-form :is(input, textarea, select) { width: 100%; min-height: 2.75rem; font: inherit; font-weight: 400; color: #232a24; background: #fffdf8; border: 1px solid #776f63; border-radius: 0.2rem; padding: 0.55rem; }
+.editor-heading {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  border-block-end: 1px solid var(--rule); padding-block: 1px; min-height: 38px;
+}
+.episode-journal .editor-heading h1 {
+  margin: 0; color: var(--muted); font: 500 0.75rem/1.4 var(--mono);
+  letter-spacing: 0.06em; text-transform: uppercase;
+}
+.editor-feedback:not(:empty) {
+  margin-block: 8px; padding: 8px 10px; border-inline-start: 2px solid var(--accent);
+  background: var(--panel); font-size: 0.875rem;
+}
+.editor-feedback p { margin: 0; }
+.editor-save { min-height: 35px; padding: 0 10px; font-size: 0.6875rem; font-weight: 800; }
+.episode-form {
+  min-inline-size: 0; display: grid; align-items: start; gap: 24px 28px;
+  margin: 0 0 14px; padding: 14px 0 0; border: 0;
+  font: 600 13px/1.45 Manrope, system-ui, sans-serif;
+}
+.episode-form :is(label, input, textarea, select) { min-width: 0; }
+.episode-form label { font-size: 11px; font-weight: 800; line-height: 1.35; }
+.episode-form :is(input, textarea, select) {
+  color: var(--ink); font: inherit; font-weight: 600; background: transparent;
+}
 .episode-form textarea { resize: vertical; }
-.episode-form :is(select, textarea):focus-visible, summary:focus-visible { outline: 2px solid #9c3a2c; outline-offset: 3px; }
+.episode-form :is(input, select, textarea):focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.episode-writing label { display: block; }
+.episode-writing :is(input, textarea) {
+  display: block; width: 100%; padding: 7px 0; border: 0; border-block-end: 1px solid var(--rule); border-radius: 0;
+  font-size: 13px;
+}
+.episode-writing input {
+  margin: 5px 0 12px; font: 600 44px/1.04 var(--editorial); letter-spacing: -0.04em;
+}
+.episode-writing .writing-story { margin: 5px 0 12px; font: 450 17px/1.48 var(--editorial); }
+.writing-synopsis { padding-block-start: 7px; border-block-start: 1px solid var(--rule); }
+.episode-options { border-block-start: 1px solid var(--ink); padding-block-start: 5px; min-width: 0; }
+.episode-options label {
+  display: grid; align-items: center; grid-template-columns: minmax(46px, auto) minmax(0, 1fr); gap: 6px;
+  color: var(--muted); border-block-end: 1px solid var(--rule); min-height: 38px;
+}
+.episode-options :is(input, select) {
+  width: 100%; min-height: 37px; padding: 4px; border: 0; border-radius: 0;
+  font-size: 12px; text-align: end;
+}
+.episode-options [aria-invalid="true"] { box-shadow: inset 0 -2px var(--accent); }
+.episode-options .label { font-size: 11px; margin-block: 4px 8px; }
 .episode-conflict, .period-coverage, .delete-confirm { margin-block: 0.7rem; padding: 0.75rem; border: 1px solid #d8d2c5; background: #f2eee4; }
 .period-coverage mark { display: inline-block; margin-inline-end: 0.4rem; background: #f2d9a6; color: #232a24; }
 .episode-copy dt { font-weight: 650; }
 .episode-copy dd { white-space: pre-wrap; margin: 0 0 0.65rem; }
-@media (min-width: 42rem) {
-  .episode-form { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+@media (min-width: 651px) {
+  .episode-form { grid-template-columns: minmax(0, 1fr) 210px; }
+}
+@media (max-width: 650px) {
+  .editor-save { min-height: 44px; }
+  .episode-form { row-gap: 12px; }
+  .episode-form > .photo-editor { margin-block-start: 12px; }
+  .episode-writing input { font-size: 32px; }
+  .episode-options :is(input, select) { min-height: 44px; font-size: 16px; }
 }
 
 
@@ -276,7 +323,7 @@ main:has(.journal-header) { padding-block-start: 0; }
 .detail-photos { grid-column: 2; border-block-start: 1px solid var(--rule); margin-block-start: 16px; padding-block-start: 12px; }
 .photo-heading { display: flex; gap: 12px; align-items: baseline; justify-content: space-between; }
 .photo-heading h2 { margin: 0; }
-.photo-strip, .photo-grid, .photo-editor-list { list-style: none; margin: 12px 0; padding: 0; }
+.photo-strip, .photo-grid { list-style: none; margin: 12px 0; padding: 0; }
 .photo-strip, .photo-grid { display: grid; gap: 8px; }
 .photo-strip { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .photo-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); }
@@ -332,6 +379,130 @@ main:has(.journal-header) { padding-block-start: 0; }
   .photo-viewer-layout { grid-template-areas: 'image image image' 'previous count next' 'strip strip strip'; }
   .photo-viewer-image { block-size: clamp(9rem, min(49dvh, 65vw), 25rem); }
 }
-.photo-editor-list li { border-block-start: 1px solid var(--rule); padding-block: 8px; }
-.photo-editor-list img { display: block; width: 64px; height: 64px; object-fit: cover; }
-.photo-editor-list .episode-actions { flex-wrap: wrap; }
+
+/* Configure: photos span both columns, separate from writing and episode settings. */
+.photo-editor { grid-column: 1 / -1; min-width: 0; container-type: inline-size; border-block-start: 1px solid var(--ink); }
+.photo-editor-header {
+  display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: 12px 24px;
+  padding-block: 12px; border-block-end: 1px solid var(--rule);
+}
+.photo-editor h2, .photo-editor h3, .photo-editor p { margin: 0; }
+.photo-editor h3, .photo-editor-count { font-size: 13px; font-weight: 800; }
+.photo-editor .label { font-size: 12px; }
+.photo-editor .photo-editor-count { margin-block: 3px; }
+.photo-editor-upload { display: grid; gap: 3px; flex: 0 1 15rem; min-width: 0; }
+.photo-editor-upload input { width: 100%; padding: 0; font-size: 12px; }
+.photo-editor button, .photo-editor ::file-selector-button {
+  border: 1px solid var(--rule); border-radius: 3px; padding: 4px 8px; min-height: 32px;
+  background: var(--paper); color: var(--ink); font: 750 11px/1.4 Manrope, system-ui, sans-serif;
+}
+.photo-editor ::file-selector-button { cursor: pointer; margin-inline-end: 8px; }
+.photo-editor button:enabled:hover { border-color: var(--muted); }
+.photo-editor :disabled { cursor: default; opacity: 0.6; }
+.photo-editor .photo-editor-remove { color: var(--accent); }
+.photo-editor-cover {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 5px 12px; margin-block: 12px 8px;
+}
+.photo-editor-cover button { margin-inline-start: auto; }
+.photo-editor :is(ul, ol) { list-style: none; padding: 0; margin: 0; }
+.photo-editor-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.photo-editor-card { min-width: 0; display: grid; align-content: start; border: 1px solid var(--rule); border-radius: 3px; }
+.photo-editor-thumb { position: relative; align-self: start; display: grid; place-items: center; aspect-ratio: 1.6; max-block-size: 138px; overflow: hidden; background: var(--panel); color: var(--muted); }
+.photo-editor-thumb img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; }
+.photo-editor-card-body { min-width: 0; }
+.photo-editor .photo-editor-caption { padding: 6px 8px 0; font-weight: 800; }
+.photo-editor-card-actions { display: flex; align-items: center; }
+.photo-editor-card-actions > button {
+  display: inline-flex; flex: 0 0 auto; justify-content: center; align-items: center; min-width: 32px;
+  padding-inline: 4px; background: transparent; border: 0; white-space: nowrap;
+}
+.photo-editor-card-actions > button:hover:not(:disabled):not(.photo-editor-move) { text-decoration: underline; }
+.photo-editor-card-actions > button:focus-visible { outline-offset: -3px; }
+.photo-editor-card-actions .photo-editor-move { padding: 0; }
+.photo-editor-move:enabled:hover { color: var(--accent); }
+.photo-editor-card-actions:has(.photo-editor-confirm) { flex-wrap: wrap; }
+.photo-editor-card-actions .photo-editor-confirm { flex-basis: 100%; padding: 0 8px 8px; }
+.photo-editor-cover-short { display: none; }
+@media (max-width: 999px) {
+  .photo-editor-cover-full { display: none; }
+  .photo-editor-cover-short { display: inline; }
+}
+.photo-editor-confirm { display: flex; flex-wrap: wrap; gap: 4px; }
+.photo-editor-activity { margin-block-start: 12px; padding: 10px 12px; background: var(--panel); border: 1px solid var(--rule); }
+.photo-editor-list li { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; border-block-start: 1px solid var(--rule); padding-block: 6px; }
+@media (max-width: 850px) { .photo-editor-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 651px) {
+  .photo-editor-grid:not(:has(> :nth-child(4))) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .photo-editor-grid:has(> :nth-child(2):last-child) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .photo-editor-grid:has(> :only-child) { grid-template-columns: minmax(0, 1fr); }
+  .photo-editor-grid:not(:has(> :nth-child(3))) .photo-editor-card {
+    grid-template-columns: clamp(108px, 13vw, 176px) minmax(0, 1fr); align-items: center;
+  }
+}
+@media (max-width: 650px) {
+  .photo-editor-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .photo-editor-grid:has(> :only-child) { grid-template-columns: minmax(0, 1fr); }
+  .photo-editor-grid > :only-child { grid-template-columns: min(32%, 112px) minmax(0, 1fr); align-items: center; }
+  .photo-editor button, .photo-editor ::file-selector-button { min-height: 44px; }
+  .photo-editor-card-actions > button { min-width: 44px; padding-inline: 0; }
+  .photo-editor-cover button { margin-inline-start: 0; }
+}
+
+/* Four 44px controls plus the borders no longer fit in two-up cards. */
+@container (width < 364px) {
+  .photo-editor-grid { grid-template-columns: minmax(0, 1fr); }
+  .photo-editor-grid .photo-editor-card {
+    grid-template-columns: min(30%, 100px, calc(100% - 178px)) minmax(0, 1fr); align-items: center;
+  }
+}
+
+.gallery-context, .gallery-count, .gallery-photo-number { display: none; }
+
+/* The prototype's desktop pad is 968px outside and 912px between its gutters. */
+@media (min-width: 651px) {
+  main.wrap:has(.journal-header) { width: min(100% - 56px, 912px); }
+  .journal-header:has(~ .editor-heading) { margin-block-end: 0; min-height: 55px; }
+  .journal-header:has(~ :is(.archive-detail, .archive-ranking, .photo-gallery)) { margin-block-end: 0; }
+  .journal-brand { font-weight: 850; line-height: 1; }
+  .journal-nav { column-gap: 19px; }
+  .journal-nav a, .journal-signout { font-size: 12px; }
+  .journal-nav .journal-new { min-height: 35px; font-size: 11px; font-weight: 800; padding-inline: 10px; }
+  .season-navigation, .archive-chart, .archive-preview, .archive-index, .photo-gallery {
+    font: 600 13px/1.45 Manrope, system-ui, sans-serif;
+  }
+  .archive-chart h2, .archive-index h2 { font-size: 13px; font-weight: 850; }
+  .archive-chart { padding-block-start: 10px; }
+  .archive-chart .rating-strip { margin-block-start: 11px; }
+  .archive-preview .preview-meta { margin: 0; }
+  .archive-preview .preview-meta, .archive-preview .preview-meta .archive-kicker { font-size: 10px; }
+  .preview-synopsis { font-size: 12px; }
+  .preview-action { font-size: 11px; font-weight: 850; }
+  .archive-index .archive-rows a { min-height: 39px; }
+  .archive-index .row-copy strong { font-weight: 850; }
+  .archive-index :is(.row-synopsis, .row-meta, .row-number) { font-size: 10px; }
+  .rating-slots:has(> .rating-slot:only-child) { grid-auto-columns: 105px; }
+  .detail-toolbar { padding-block: 13px 16px; margin: 0 0 14px; }
+  .detail-toolbar a { min-height: 35px; font-size: 11px; font-weight: 800; }
+  .episode-journal .detail-reading h1 { line-height: 0.95; font-weight: 500; letter-spacing: -0.045em; }
+  .detail-storyline { font-size: 17px; }
+  .detail-photos { margin-block-start: 24px; padding-block-start: 14px; }
+  .detail-photos .photo-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .detail-photos .photo-strip:has(> :nth-child(4)) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .detail-photos .photo-tile { aspect-ratio: 1.6; }
+  .photo-gallery .archive-back {
+    min-height: 45px; color: var(--accent); font-size: 11px; font-weight: 850; text-decoration: none;
+  }
+  .photo-gallery .archive-back:hover { text-decoration: underline; }
+  .photo-gallery .gallery-context { display: block; margin: 0; font-size: 10px; color: var(--accent); }
+  .archive-ranking { padding-block-start: 26px; }
+  .episode-journal :is(.photo-gallery, .archive-ranking) h1 { font: 500 50px/0.95 var(--editorial); letter-spacing: -0.045em; margin-block: 0 13px; }
+  .episode-journal .photo-gallery h1 { margin-block: 0; }
+  .photo-gallery .gallery-count { display: block; margin: 5px 0 0; color: var(--muted); }
+  .photo-gallery .photo-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-block-start: 18px; }
+  .photo-gallery .photo-tile { aspect-ratio: 1.7; }
+  .photo-gallery .photo-grid li { background: var(--panel); }
+  .photo-gallery .gallery-photo-number { display: block; padding: 5px 9px; color: var(--muted); font: 500 10px/1.4 var(--mono); }
+}
+@media (max-width: 650px) {
+  .journal-header:has(~ .editor-heading) { margin-block-end: 0; }
+}
