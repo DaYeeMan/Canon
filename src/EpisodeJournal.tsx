@@ -3,6 +3,7 @@ import { PhotoDeletionBlocked, SeasonInUse, type Episode, type EpisodeStore, typ
 import { episodeHref, episodeRoot, orderEpisodes, seasonChoices } from './archive';
 import { EpisodeDetail, SeasonBrowser, SeasonsSettings, TopRated, type SeasonAction } from './SeasonBrowser';
 import { EpisodeEditor } from './EpisodeEditor';
+import { EpisodeSearch } from './EpisodeSearch';
 import { EpisodePhotos, PhotoStoreContext, SeasonPhotos } from './EpisodePhotos';
 import { BackupView } from './BackupView';
 import { BackToArchive } from './BackToArchive';
@@ -23,6 +24,7 @@ export function EpisodeJournal({ store, scope, hash, signOut }: { store: Episode
   const [failed, setFailed] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [browsing, setBrowsing] = useState<string | null | undefined>(undefined);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [seasonPending, setSeasonPending] = useState(false);
   const [seasonError, setSeasonError] = useState('');
   const seasonLocked = useRef(false);
@@ -57,6 +59,10 @@ export function EpisodeJournal({ store, scope, hash, signOut }: { store: Episode
     void store.load().then((result) => { if (active) setData(result); }, () => { if (active) setFailed(true); });
     return () => { active = false; };
   }, [inBackup, store]);
+
+  useEffect(() => {
+    setSearchOpen(false);
+  }, [hash, scope]);
 
   async function refresh() {
     const result = await store.load();
@@ -203,6 +209,10 @@ export function EpisodeJournal({ store, scope, hash, signOut }: { store: Episode
       ranking ? <TopRated rows={rows} seasons={data.seasons} /> :
       managingSeasons ? <SeasonsSettings data={data} initialSeason={season} manage={manageSeason} pending={seasonPending}
         error={seasonError} backHref={home} /> :
-        <SeasonBrowser data={data} rows={rows} season={season} browse={setBrowsing} manageHref={seasonsRoute} trashHref={trash} backupHref={backupAllowed ? backupRoute : undefined} />)}
+        <>
+          <SeasonBrowser data={data} rows={rows} season={season} browse={setBrowsing} manageHref={seasonsRoute} trashHref={trash}
+            backupHref={backupAllowed ? backupRoute : undefined} onSearch={() => setSearchOpen(true)} />
+          {searchOpen && <EpisodeSearch rows={rows} onDismiss={() => setSearchOpen(false)} />}
+        </>)}
   </section></PhotoStoreContext.Provider>;
 }

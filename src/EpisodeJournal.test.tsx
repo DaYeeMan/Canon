@@ -84,6 +84,44 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+it('searches live episode titles and overlapping dates across seasons without exposing Trash', async () => {
+  const bounds = { period_start: '2024-02-01', period_end: '2024-02-29' };
+  const app = setup('#/', [
+    { ...original, id: 'month', title: 'First garden', season_id: 's', period_kind: 'month', ...bounds },
+    { ...original, id: 'week', title: 'Winter ferry', period_kind: 'week', period_start: '2024-02-19', period_end: '2024-02-25' },
+    { ...original, id: 'undated', title: 'An unfinished list' },
+    { ...original, id: 'trash', title: 'Trashed garden', period_kind: 'month', ...bounds, trashed_at: '2024-03-01' },
+  ]);
+  const trigger = await screen.findByRole('button', { name: 'Search for episode' });
+  const heading = screen.getByRole('heading', { name: 'Episodes' });
+  expect(heading.parentElement?.lastElementChild).toBe(trigger);
+  fireEvent.click(trigger);
+  const dialog = screen.getByRole('dialog', { name: 'Find an episode' });
+  const inside = within(dialog);
+  change('Search episode titles', 'UNFINISHED');
+  expect(inside.getByRole('button', { name: /An unfinished list/ })).toBeTruthy();
+  expect(inside.queryByRole('button', { name: /Winter ferry/ })).toBeNull();
+  change('Search episode titles', '');
+  // Walk from the current month to the fixture range using the existing calendar controls.
+  const now = new Date();
+  const offset = (now.getFullYear() - 2024) * 12 + now.getMonth() - 1;
+  for (let i = 0; i < Math.abs(offset); i++) fireEvent.click(inside.getByRole('button', { name: offset > 0 ? 'Previous month' : 'Next month' }));
+  fireEvent.click(inside.getByRole('button', { name: 'February 21, 2024, 2 episodes' }));
+  expect(dialog.querySelectorAll('.episode-search-coverage path')).toHaveLength(2);
+  expect(inside.getByRole('button', { name: /Winter ferry/ })).toBeTruthy();
+  change('Search episode titles', 'garden');
+  expect(inside.queryByRole('button', { name: /Winter ferry|Trashed garden|unfinished/ })).toBeNull();
+  fireEvent.click(inside.getByRole('button', { name: /First garden/ }));
+  expect(inside.getByRole('link', { name: 'Open episode' }).getAttribute('href')).toBe('#/episode/month');
+  fireEvent.click(inside.getByRole('button', { name: 'Back to search' }));
+  expect(document.activeElement).toBe(inside.getByRole('button', { name: /First garden/ }));
+  expect(value('Search episode titles')).toBe('garden');
+  fireEvent.click(inside.getByRole('button', { name: 'Close episode search' }));
+  expect(document.activeElement).toBe(trigger);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(app.store.load).toHaveBeenCalledTimes(1);
+});
+
 it('uses the selected private cover in the episode header and shows its live season number above the title', async () => {
   const makePhoto = (id: string, position: number, is_cover: boolean): Photo => ({
     id, position, is_cover, state: 'ready', thumbnail_path: `${id}/thumb`, display_path: `${id}/display`,

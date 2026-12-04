@@ -290,7 +290,7 @@ main:has(.journal-header) { padding-block-start: 0; }
 .preview-copy h2 { font: 600 2.0625rem/1.04 var(--editorial); letter-spacing: -0.035em; margin: 5px 0; }
 .preview-synopsis { color: var(--muted); font-size: 0.8125rem; margin-block: 4px 8px; }
 .preview-action { color: var(--accent); font-size: 0.75rem; font-weight: 800; }
-.archive-index h2 { margin-block-end: 6px; }
+.archive-index-heading { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .archive-index h3 { margin: 10px 0 3px; color: var(--muted); font: 500 0.6875rem/1.4 var(--mono); text-transform: uppercase; }
 .archive-rows { list-style: none; margin: 0; padding: 0; }
 .archive-rows li { border-block-start: 1px solid var(--rule); }
@@ -623,7 +623,44 @@ button.period-day:hover:not(:disabled) { border-color: var(--rule); }
 .period-buttons { flex-shrink: 0; }
 .period-buttons button { min-height: 34px; font-size: 11px; font-weight: 800; padding: 3px 8px; }
 .period-cancel { text-decoration: underline; }
+.archive-search-trigger {
+  min-height: 44px; padding: 0; border: 0; background: transparent; color: var(--ink);
+  font-size: 0.85rem; text-decoration: underline; text-underline-offset: 3px;
+}
+.episode-search-input {
+  box-sizing: border-box; width: 100%; min-height: 36px; padding: 5px 8px; border: 1px solid var(--rule);
+  background: transparent; color: var(--ink); font: inherit;
+}
+.episode-search-calendar { position: relative; }
+.episode-search-days {
+  position: relative; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); grid-auto-rows: 34px;
+}
+.episode-search-coverage {
+  position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none;
+  fill: #e9cfc3; stroke: #e9cfc3; stroke-width: 7; stroke-linejoin: round;
+}
+.episode-search-coverage .coverage-month { fill: #ebe5d8; stroke: #ebe5d8; }
+.episode-search-coverage .coverage-day { fill: #dabaac; stroke: #dabaac; }
+.episode-search-dialog .period-day.is-selected { border-radius: 3px; }
+.episode-search-summary {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  min-height: 36px; border-block-start: 1px solid var(--rule);
+}
+.episode-search-summary p, .episode-search-preview p { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
+.episode-search-dialog .period-cancel { min-height: 36px; flex-shrink: 0; }
+.episode-search-results { margin: 0; padding: 0; list-style: none; }
+.episode-search-results button {
+  width: 100%; min-height: 44px; background: transparent; color: var(--ink); text-align: start;
+  border: 0; border-block-end: 1px solid var(--rule); padding: 5px 2px; overflow-wrap: anywhere;
+}
+.episode-search-results button:hover { background: var(--surface); }
+.episode-search-results strong { display: block; font: 500 17px/1.2 var(--editorial); }
+.episode-search-results span { color: var(--muted); font-size: 11px; }
+.episode-search-preview { display: grid; justify-items: start; gap: 8px; }
+.episode-search-preview h3 { margin: 0; overflow-wrap: anywhere; font: 650 23px/1.2 var(--editorial); }
 @media (max-width: 650px) {
+  .episode-search-input { min-height: 44px; font-size: 16px; }
+  .episode-search-days { grid-auto-rows: 39px; }
   .period-trigger { min-height: 44px; }
   .period-dialog { margin-block: auto 12px; width: calc(100% - 24px); max-height: calc(100% - 24px); }
   .period-sheet { padding: 10px 12px; }

@@ -10,8 +10,8 @@ import { BackToArchive } from './BackToArchive';
 export type SeasonAction = { kind: 'create'; name: string } |
   { kind: 'rename'; id: string; name: string } | { kind: 'delete'; id: string };
 
-export function SeasonBrowser({ data, rows, season, browse, manageHref, trashHref, backupHref }: {
-  data: JournalData; rows: Episode[]; season: Season | undefined; browse: (id: string | null) => void; manageHref: string; trashHref: string; backupHref?: string;
+export function SeasonBrowser({ data, rows, season, browse, manageHref, trashHref, backupHref, onSearch }: {
+  data: JournalData; rows: Episode[]; season: Season | undefined; browse: (id: string | null) => void; manageHref: string; trashHref: string; backupHref?: string; onSearch: () => void;
 }) {
   const id = season?.id ?? null;
   const seasons = orderSeasons(data.seasons);
@@ -31,8 +31,9 @@ export function SeasonBrowser({ data, rows, season, browse, manageHref, trashHre
         </div>
       </ArchiveScrollStrip>
     </div>}
-    {noSeasons ? <p>No seasons yet. Create a season in Manage seasons to organize your episodes.</p> :
-      <SeasonEpisodes key={id ?? ''} rows={episodes} ordinal={ordinal} />}
+    {noSeasons ? <section className="archive-index" aria-labelledby="index-heading">
+      <EpisodeIndexHeading onSearch={onSearch} /><p>No seasons yet. Create a season in Manage seasons to organize your episodes.</p>
+    </section> : <SeasonEpisodes key={id ?? ''} rows={episodes} ordinal={ordinal} onSearch={onSearch} />}
     <footer className="archive-footer"><a href={manageHref}>Manage seasons</a><a href={trashHref}>Trash</a>{backupHref && <a href={backupHref}>Backup</a>}</footer>
   </>;
 }
@@ -97,7 +98,15 @@ function SeasonManagement({ season, pending, manage, nonempty }: {
   </>;
 }
 
-function SeasonEpisodes({ rows, ordinal }: { rows: Episode[]; ordinal: string }) {
+function EpisodeIndexHeading({ onSearch }: { onSearch: () => void }) {
+  return <div className="archive-index-heading">
+    <h2 id="index-heading">Episodes</h2>
+    <button className="archive-search-trigger" type="button" aria-haspopup="dialog"
+      onClick={(event) => { event.currentTarget.focus(); onSearch(); }}>Search for episode</button>
+  </div>;
+}
+
+function SeasonEpisodes({ rows, ordinal, onSearch }: { rows: Episode[]; ordinal: string; onSearch: () => void }) {
   const [selected, setSelected] = useState<string | null>(null);
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
   const ordered = orderEpisodes(rows);
@@ -113,9 +122,10 @@ function SeasonEpisodes({ rows, ordinal }: { rows: Episode[]; ordinal: string })
       </>}
     </span>
   </div>;
-  if (ordered.length === 0) return <section className="archive-chart" aria-labelledby="rating-heading">
-    {heading}<p>No episodes yet.</p>
-  </section>;
+  if (ordered.length === 0) return <>
+    <section className="archive-chart" aria-labelledby="rating-heading">{heading}</section>
+    <section className="archive-index" aria-labelledby="index-heading"><EpisodeIndexHeading onSearch={onSearch} /><p>No episodes yet.</p></section>
+  </>;
   const firstUndated = ordered.findIndex((row) => row.period_start === null);
   const datedCount = firstUndated === -1 ? ordered.length : firstUndated;
   const current = Math.max(0, ordered.findIndex((row) => row.id === selected));
@@ -149,7 +159,7 @@ function SeasonEpisodes({ rows, ordinal }: { rows: Episode[]; ordinal: string })
         context={periodLabel(preview)} linkLabel={`Open episode ${current + 1}: ${preview.title}`} />
     </section>
     <section className="archive-index" aria-labelledby="index-heading">
-      <h2 id="index-heading">Episodes</h2>
+      <EpisodeIndexHeading onSearch={onSearch} />
       {datedCount > 0 && <EpisodeRows rows={ordered.slice(0, datedCount)} label="Dated episodes" />}
       {datedCount < ordered.length && <><h3>Undated</h3>
         <EpisodeRows rows={ordered.slice(datedCount)} label="Undated episodes" offset={datedCount} /></>}
