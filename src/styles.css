@@ -166,7 +166,6 @@ main:has(.journal-header) { padding-block-start: 0; }
 .detail-intro .archive-kicker { color: var(--accent); }
 .season-navigation { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 0.65rem; margin-block: 0.4rem 0.65rem; }
 .season-navigation > p { margin: 0; }
-.season-navigation .archive-scroll { border-block-end: 1px solid var(--rule); }
 .season-tabs { display: flex; width: max-content; gap: 2px; }
 .season-tabs button {
   flex: none; min-width: 44px; padding: 0.4rem 0.6rem; border: 0; border-radius: 0;
@@ -590,3 +589,16 @@ button.period-day:hover:not(:disabled) { border-color: var(--rule); }
   .period-bottom { flex-wrap: wrap; }
   .period-buttons { margin-inline-start: auto; }
 }
+
+/* Keep card ratings beneath the copy. */
+.episode-rating { display: inline-flex; align-items: center; gap: 0.3em; color: var(--muted); font-variant-numeric: tabular-nums; }
+.episode-rating-star { color: var(--accent); }
+.preview-copy > .episode-rating, .row-copy > .episode-rating { display: flex; width: fit-content; font-size: 0.6875rem; }
+.row-copy strong, .row-synopsis { display: block; }
+.preview-copy > .episode-rating { margin-block: 3px; }
+.photo-season-select { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-weight: 800; }
+.photo-season-select select { max-width: 100%; min-height: 44px; padding-inline: 8px; border: 1px solid var(--rule); color: var(--ink); background: var(--paper); font: inherit; }
+.gallery-source { display: block; padding: 0 8px 8px; overflow-wrap: anywhere; }
+.season-photos .photo-grid > li { min-width: 0; }
+.photo-viewer-header h2 { overflow-wrap: anywhere; }
+.photo-viewer-header h2 a { color: inherit; }

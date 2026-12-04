@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { PhotoDeletionBlocked, SeasonInUse, type Episode, type EpisodeStore, type JournalData } from './episodes';
-import { episodeHref, episodeRoot } from './archive';
+import { episodeHref, episodeRoot, seasonChoices } from './archive';
 import { EpisodeDetail, SeasonBrowser, SeasonsSettings, TopRated, type SeasonAction } from './SeasonBrowser';
 import { EpisodeEditor } from './EpisodeEditor';
-import { EpisodePhotos, PhotoStoreContext } from './EpisodePhotos';
+import { EpisodePhotos, PhotoStoreContext, SeasonPhotos } from './EpisodePhotos';
 import { BackupView } from './BackupView';
 import { BackToArchive } from './BackToArchive';
 import { periodLabel } from './periods';
@@ -15,6 +15,7 @@ const trash = '#/trash';
 const edit = '#/edit/';
 const backupRoute = '#/backup';
 const topRated = '#/top-rated';
+const photosRoute = '#/photos';
 
 export function EpisodeJournal({ store, scope, hash, signOut }: { store: EpisodeStore; scope: string; hash: string; signOut: () => Promise<void> }) {
   const [data, setData] = useState<JournalData | null>(null);
@@ -145,17 +146,18 @@ export function EpisodeJournal({ store, scope, hash, signOut }: { store: Episode
   const [detailId = null, detailSurface, extra] = hash.startsWith(episodeRoot) ? hash.slice(episodeRoot.length).split('/') : [];
   const gallery = detailSurface === 'photos' && extra === undefined;
   const ranking = hash === topRated;
+  const inPhotos = hash === photosRoute;
   const managingSeasons = hash === seasonsRoute;
-  const inHome = !editing && !inTrash && detailId === null && !ranking && !managingSeasons && !inBackup;
-  const season = data?.seasons.find(({ id }) => id === browsing) ??
-    (browsing === null ? undefined : data?.seasons.find(({ id }) => id === data.currentSeasonId));
+  const inHome = !editing && !inTrash && detailId === null && !ranking && !inPhotos && !managingSeasons && !inBackup;
   const rows = data?.episodes.filter((row) => !!row.trashed_at === inTrash && !purgedIds.has(row.id) && !episodeWasPurged(scope, row.id)) ?? [];
+  const season = data ? seasonChoices(data.seasons, rows, data.currentSeasonId).resolve(browsing) : undefined;
   const detail = rows.find((row) => row.id === detailId && (detailSurface === undefined || gallery));
   return <PhotoStoreContext.Provider value={store.photos}><section className="episode-journal">
     <header className="journal-header">
       <span className="journal-brand"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6c-3-2-6-2-9-1v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1Zm0 0v14" /></svg>Canon</span>
       <nav aria-label="Journal" className="journal-nav">
         <a href={home} aria-current={inHome ? 'page' : undefined} onClick={() => { setConfirm(null); setBrowsing(undefined); }}>Episodes</a>
+        <a href={photosRoute} aria-current={inPhotos ? 'page' : undefined}>Photos</a>
         <a href={topRated} aria-current={ranking ? 'page' : undefined}>Top-rated</a>
         <a className="journal-new archive-hover-underline" href="#/new" aria-label="New episode" aria-current={hash === '#/new' ? 'page' : undefined} onClick={() => setConfirm(null)}>
           <span className="archive-control-label" aria-hidden="true"><span className="journal-new-icon">+</span><span className="journal-new-label">New episode</span></span>
@@ -197,6 +199,7 @@ export function EpisodeJournal({ store, scope, hash, signOut }: { store: Episode
     </> : detailId !== null ?
       gallery && detail ? <EpisodePhotos key={hash} photos={detail.photos ?? []} episodeHref={episodeHref(detail)} episodeTitle={detail.title} gallery /> :
         <EpisodeDetail key={hash} row={detail} seasons={data.seasons} editHref={edit + detailId} backHref={home} /> :
+      inPhotos ? <SeasonPhotos data={data} rows={rows} /> :
       ranking ? <TopRated rows={rows} seasons={data.seasons} /> :
       managingSeasons ? <SeasonsSettings data={data} initialSeason={season} manage={manageSeason} pending={seasonPending}
         error={seasonError} backHref={home} /> :

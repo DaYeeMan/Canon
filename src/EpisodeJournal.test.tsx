@@ -396,8 +396,9 @@ it('shows an existing newer copy found during a create retry and only updates af
   expect(screen.getByText('Unacknowledged draft')).toBeTruthy();
   change('Title', 'Deliberate edit');
   fireEvent.click(button('Save'));
+  await screen.findByText('Saved.');
+  fireEvent.click(button('Unassigned'));
   await screen.findByRole('heading', { name: 'Deliberate edit', level: 2 });
-  expect(screen.getByRole('status').textContent).toBe('Saved.');
   expect(app.store.save).toHaveBeenLastCalledWith(expect.objectContaining({ title: 'Deliberate edit' }), newer);
 });
 
@@ -659,7 +660,7 @@ it('returns from episode detail to the browsed archive without changing the curr
 });
 
 it('browses named seasons in a button strip without exposing settings controls on Home', async () => {
-  const app = setup('#/', [archiveRow], archiveSeasons, 's');
+  const app = setup('#/', [archiveRow, original], archiveSeasons, 's');
   await title('Small Hours');
   const strip = screen.getByRole('group', { name: 'Browse season' });
   expect(within(strip).getAllByRole('button').map((item) => item.textContent)).toEqual(['S1', 'S2', 'Unassigned']);
@@ -701,7 +702,7 @@ it('numbers flat season tabs by creation instant then ID, retaining their real n
   ], 'b');
   await title('Second');
   const group = within(screen.getByRole('group', { name: 'Browse season' }));
-  expect(group.getAllByRole('button').map((tab) => tab.textContent)).toEqual(['S1', 'S2', 'S3', 'Unassigned']);
+  expect(group.getAllByRole('button').map((tab) => tab.textContent)).toEqual(['S1', 'S2', 'S3']);
   expect(group.getByRole('button', { name: 'Second', pressed: true }).title).toBe('Second');
   fireEvent.click(group.getByRole('button', { name: 'First' }));
   await title('First');
@@ -710,7 +711,7 @@ it('numbers flat season tabs by creation instant then ID, retaining their real n
 
 it('links Trash beside Manage seasons in the empty archive, not the top nav', async () => {
   setup('#/', [], []);
-  await title('Unassigned');
+  await title('Episodes');
   expect(within(screen.getByRole('navigation', { name: 'Journal' })).queryByRole('link', { name: 'Trash' })).toBeNull();
   const link = screen.getByRole('link', { name: 'Trash' });
   expect(link.closest('footer')).toBe(screen.getByRole('link', { name: 'Manage seasons' }).closest('footer'));
@@ -718,7 +719,7 @@ it('links Trash beside Manage seasons in the empty archive, not the top nav', as
   await title('Trash');
   expect(window.location.hash).toBe('#/trash');
   fireEvent.click(screen.getByRole('link', { name: 'Back to archive' }));
-  await title('Unassigned');
+  await title('Episodes');
 });
 
 it.each([['Browse season', 'seasons'], ['Episode ratings chart', 'episode ratings']])(
@@ -1036,10 +1037,16 @@ it('announces validation and failed-save feedback beside Save, not below the pho
   const save = button('Save');
   const feedback = save.parentElement?.nextElementSibling;
   const manager = screen.getByRole('region', { name: 'Photos' });
-  change('Rating', '11');
-  fireEvent.click(save);
+  expect(screen.queryByText(/for example, 7.5/)).toBeNull();
+  for (const invalid of ['0', '11', '7.55', 'abc']) {
+    change('Rating', invalid);
+    expect(screen.getByLabelText('Rating').getAttribute('aria-invalid')).toBe('true');
+    fireEvent.click(save);
+    expect(screen.getByLabelText('Rating').getAttribute('aria-describedby')).toBe(feedback?.id);
+    expect(app.store.save).not.toHaveBeenCalled();
+  }
   expect(screen.getByRole('alert').parentElement).toBe(feedback);
-  expect(feedback?.textContent).toMatch(/Enter a rating from 1 to 10/);
+  expect(feedback?.textContent).toContain('Use 1–10, with at most one decimal place.');
   expect(save.getAttribute('aria-describedby')).toBe(feedback?.id);
   expect((feedback?.compareDocumentPosition(manager) ?? 0) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(app.store.save).not.toHaveBeenCalled();
@@ -1078,4 +1085,104 @@ it('keeps icon-only reorder actions named and removal confirmation keyboard-safe
   expect(photos.change).not.toHaveBeenCalled();
   expect(screen.getByLabelText('Add photos').hasAttribute('aria-describedby')).toBe(false);
   expect(screen.queryByText(/Canon stores resized WebP/)).toBeNull();
+});
+
+it('puts synopsis and rating below titles in both card layouts and hides decorative stars from names', async () => {
+  const app = setup('#/', [archiveRow, { ...archiveRow, id: 'unrated', title: 'Blank rating', rating: null }], archiveSeasons, 's');
+  await title('Small Hours');
+  const cards = [screen.getByRole('link', { name: archiveRow.title }), screen.getByRole('link', { name: `Open episode 1: ${archiveRow.title}` })];
+  for (const card of cards) {
+    const name = within(card).getByText(archiveRow.title);
+    const synopsis = within(card).getByText(archiveRow.synopsis!);
+    const rating = within(card).getByText('7/10');
+    expect(name.nextElementSibling).toBe(synopsis);
+    expect(synopsis.nextElementSibling).toBe(rating.parentElement);
+    expect(rating.previousElementSibling?.textContent).toBe('★');
+    expect(rating.previousElementSibling?.getAttribute('aria-hidden')).toBe('true');
+  }
+  expect(within(screen.getByRole('link', { name: 'Blank rating' })).getByText('Not rated').previousElementSibling).toBeNull();
+  await app.go(`#/episode/${archiveRow.id}`);
+  await title(archiveRow.title);
+  expect(screen.queryByText('Episode detail', { exact: true })).toBeNull();
+  expect(screen.getByText('Episode details', { exact: true })).toBeTruthy();
+  expect(within(screen.getByRole('complementary', { name: 'Episode metadata' })).getByText('7/10').previousElementSibling?.textContent).toBe('★');
+});
+
+it('falls back from empty Unassigned without persisting a season change', async () => {
+  const app = setup('#/', [original, archiveRow], archiveSeasons, 't');
+  await title('Making Maps');
+  fireEvent.click(button('Unassigned'));
+  await title('Unassigned');
+  fireEvent.click(screen.getByRole('link', { name: original.title }));
+  await title(original.title);
+  fireEvent.click(screen.getByRole('link', { name: 'Edit episode' }));
+  await screen.findByLabelText('Season');
+  fireEvent.click(button('Move to Trash'));
+  await title('Making Maps');
+  expect(screen.queryByRole('button', { name: 'Unassigned' })).toBeNull();
+  expect(app.store.setCurrentSeason).not.toHaveBeenCalled();
+  expect(app.store.save).not.toHaveBeenCalled();
+  await app.go('#/new');
+  expect(value('Season')).toBe('t');
+  expect(screen.queryByRole('option', { name: 'Unassigned' })).toBeNull();
+});
+
+it('browses ready private photos by season and opens the existing viewer across episodes', async () => {
+  const asset = (id: string, position = 0, state: Photo['state'] = 'ready'): Photo => ({ id, position, state, is_cover: false, thumbnail_path: `${id}/thumbnail`, display_path: `${id}/display` });
+  const late = { ...archiveRow, id: 'late', title: 'Later source', photos: [asset('late')] };
+  const early = { ...archiveRow, ...date('2025-01-01'), id: 'early', title: 'Earlier source', photos: [asset('second', 2), asset('pending', 0, 'pending'), asset('first', 1), asset('removing', 0, 'removing')] };
+  const unassigned = { ...original, id: 'loose', title: 'Loose source', photos: [asset('loose')] };
+  const trash = { ...original, id: 'trashed', title: 'Trashed source', season_id: 's', trashed_at: '2026-01-02', photos: [asset('trash')] };
+  const download = vi.fn<PhotoStore['download']>(async () => { throw Error('Denied'); });
+  const app = setup('#/', [late, early, unassigned, trash], archiveSeasons, 's', { download, upload: vi.fn(), remove: vi.fn(), change: vi.fn() });
+  await title('Small Hours');
+  fireEvent.click(button('Unassigned'));
+  download.mockClear();
+  const nav = screen.getByRole('navigation', { name: 'Journal' });
+  expect(within(nav).getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual(['#/', '#/photos', '#/top-rated', '#/new']);
+  fireEvent.click(within(nav).getByRole('link', { name: 'Photos' }));
+  await title('Photos');
+  expect(value('Photo season')).toBe('s');
+  expect(within(nav).getByRole('link', { name: 'Photos' }).getAttribute('aria-current')).toBe('page');
+  const gallery = within(screen.getByRole('list', { name: 'Season photos' }));
+  expect(gallery.getAllByRole('button').map((item) => item.getAttribute('aria-label'))).toEqual(['Open photo 1 from Earlier source', 'Open photo 2 from Earlier source', 'Open photo 3 from Later source']);
+  expect(download.mock.calls.map(([path]) => path)).toEqual(['first/thumbnail', 'second/thumbnail', 'late/thumbnail']);
+  const opener = gallery.getByRole('button', { name: 'Open photo 2 from Earlier source' });
+  fireEvent.click(opener);
+  const viewer = within(screen.getByRole('dialog', { name: 'Photo viewer' }));
+  expect(document.activeElement).toBe(viewer.getByRole('button', { name: 'Close photo viewer' }));
+  expect(viewer.getByRole('link', { name: 'Earlier source' }).getAttribute('href')).toBe('#/episode/early');
+  fireEvent.keyDown(viewer.getByRole('button', { name: 'Close photo viewer' }), { key: 'ArrowRight' });
+  expect(viewer.getByText('Photo 3 of 3')).toBeTruthy();
+  expect(viewer.getByRole('link', { name: 'Later source' }).getAttribute('href')).toBe('#/episode/late');
+  expect(download.mock.calls.map(([path]) => path)).toContain('late/display');
+  expect(download.mock.calls.map(([path]) => path).join(' ')).not.toMatch(/pending|removing|trash|loose/);
+  fireEvent.keyDown(viewer.getByRole('button', { name: 'Close photo viewer' }), { key: 'Escape' });
+  expect(document.activeElement).toBe(opener);
+  expect(window.location.hash).toBe('#/photos');
+  change('Photo season', 't');
+  expect(screen.getByText('No photos in this season.')).toBeTruthy();
+  change('Photo season', '');
+  expect(screen.getByRole('button', { name: 'Open photo 1 from Loose source' })).toBeTruthy();
+  expect(app.store.setCurrentSeason).not.toHaveBeenCalled();
+  await app.go('#/episode/early/photos');
+  await title('Photo gallery');
+  expect(screen.getAllByRole('button', { name: /Open photo/ })).toHaveLength(2);
+});
+
+it('defaults to the first valid season, offers no empty Unassigned, and handles no seasons', async () => {
+  const app = setup('#/photos', [{ ...original, trashed_at: '2026-01-01' }], [...archiveSeasons].reverse(), 'removed');
+  await title('Photos');
+  expect(value('Photo season')).toBe('s');
+  expect(screen.queryByRole('option', { name: 'Unassigned' })).toBeNull();
+  expect(screen.getByText('No photos in this season.')).toBeTruthy();
+  await app.go('#/');
+  await title('Small Hours');
+  expect(app.store.setCurrentSeason).not.toHaveBeenCalled();
+  app.view.unmount();
+  setup('#/photos', [], []);
+  await title('Photos');
+  expect(screen.queryByRole('combobox')).toBeNull();
+  expect(screen.getByText('No seasons yet.')).toBeTruthy();
+  expect(screen.getByText(/Photos will appear here/)).toBeTruthy();
 });

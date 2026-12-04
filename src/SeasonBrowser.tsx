@@ -15,21 +15,24 @@ export function SeasonBrowser({ data, rows, season, browse, manageHref, trashHre
 }) {
   const id = season?.id ?? null;
   const seasons = orderSeasons(data.seasons);
+  const hasUnassigned = rows.some((row) => row.season_id === null && !row.trashed_at);
+  const noSeasons = !seasons.length && !hasUnassigned;
   const episodes = rows.filter((row) => row.season_id === id && !row.trashed_at);
   const ordinal = season ? `S${seasons.findIndex((entry) => entry.id === season.id) + 1}` : 'Unassigned';
   return <>
-    <h1 className="archive-sr">{season?.name ?? 'Unassigned'}</h1>
-    <div className="season-navigation">
+    <h1 className="archive-sr">{season?.name ?? (noSeasons ? 'Episodes' : 'Unassigned')}</h1>
+    {!noSeasons && <div className="season-navigation">
       <p className="archive-kicker">Season</p>
       <ArchiveScrollStrip className="season-strip" label="Browse season" scrollLabel="seasons">
         <div className="season-tabs">
           {seasons.map((entry, index) => <button key={entry.id} type="button" aria-label={entry.name}
             title={entry.name} aria-pressed={id === entry.id} onClick={() => browse(entry.id)}>S{index + 1}</button>)}
-          <button type="button" aria-pressed={id === null} onClick={() => browse(null)}>Unassigned</button>
+          {hasUnassigned && <button type="button" aria-pressed={id === null} onClick={() => browse(null)}>Unassigned</button>}
         </div>
       </ArchiveScrollStrip>
-    </div>
-    <SeasonEpisodes key={id ?? ''} rows={episodes} ordinal={ordinal} />
+    </div>}
+    {noSeasons ? <p>No seasons yet. Create a season in Manage seasons to organize your episodes.</p> :
+      <SeasonEpisodes key={id ?? ''} rows={episodes} ordinal={ordinal} />}
     <footer className="archive-footer"><a href={manageHref}>Manage seasons</a><a href={trashHref}>Trash</a>{backupHref && <a href={backupHref}>Backup</a>}</footer>
   </>;
 }
@@ -167,15 +170,24 @@ function SeasonEpisodes({ rows, ordinal }: { rows: Episode[]; ordinal: string })
 function EpisodePreviewCard({ row, number, context, linkLabel }: { row: Episode; number: string; context: string; linkLabel: string }) {
   const description = useId();
   const synopsisId = `${description}-synopsis`;
-  return <a href={episodeHref(row)} aria-label={linkLabel} aria-describedby={row.synopsis ? `${description} ${synopsisId}` : description} className="archive-preview-link">
+  const ratingId = `${description}-rating`;
+  return <a href={episodeHref(row)} aria-label={linkLabel} aria-describedby={[description, row.synopsis && synopsisId, ratingId].filter(Boolean).join(' ')} className="archive-preview-link">
     <Thumbnail row={row} />
     <div className="preview-copy">
-      <p id={description} className="preview-meta"><span className="archive-kicker">{number}</span><span>{context}</span><span>{ratingLabel(row.rating)}</span></p>
+      <p id={description} className="preview-meta"><span className="archive-kicker">{number}</span><span>{context}</span></p>
       <h2>{row.title}</h2>
       {row.synopsis && <p className="preview-synopsis" id={synopsisId}>{row.synopsis}</p>}
+      <Rating rating={row.rating} id={ratingId} />
       <span className="preview-action" aria-hidden="true">Open episode →</span>
     </div>
   </a>;
+}
+
+function Rating({ rating, id }: { rating: number | null; id?: string }) {
+  return <span id={id} className="episode-rating">
+    {rating !== null && <span className="episode-rating-star" aria-hidden="true">★</span>}
+    <span>{ratingLabel(rating)}</span>
+  </span>;
 }
 
 function Thumbnail({ row }: { row: Episode }) {
@@ -190,11 +202,13 @@ function EpisodeRows({ rows, label, offset = 0 }: { rows: Episode[]; label: stri
       const context = `archive-context-${row.id}`;
       const meta = row.period_start ? periodLabel(row) : '';
       return <li key={row.id}>
-        <a href={episodeHref(row)} aria-label={row.title} aria-describedby={`${row.synopsis ? `${context}-synopsis ` : ''}${meta ? `${context}-meta` : ''}`.trim() || undefined}>
+        <a href={episodeHref(row)} aria-label={row.title} aria-describedby={`${row.synopsis ? `${context}-synopsis ` : ''}${meta ? `${context}-meta ` : ''}${context}-rating`}>
           <span className="row-number" aria-hidden="true">{String(offset + index + 1).padStart(2, '0')}</span>
           <Thumbnail row={row} />
           <span className="row-copy"><strong>{row.title}</strong>
-            {row.synopsis && <span className="row-synopsis" id={`${context}-synopsis`}>{row.synopsis}</span>}</span>
+            {row.synopsis && <span className="row-synopsis" id={`${context}-synopsis`}>{row.synopsis}</span>}
+            <Rating rating={row.rating} id={`${context}-rating`} />
+          </span>
           <span className="row-meta" id={`${context}-meta`}>{meta}</span>
           <span className="row-chevron" aria-hidden="true">›</span>
         </a>
@@ -226,7 +240,6 @@ export function EpisodeDetail({ row, seasons, editHref, backHref }: {
     </div>
     {!row ? <h1>Episode not found.</h1> : <article className="detail-reading">
       <header className="detail-intro">
-        <p className="archive-kicker">Episode detail</p>
         <h1>{row.title}</h1>
         {row.synopsis && <p className="detail-synopsis">{row.synopsis}</p>}
       </header>
@@ -235,7 +248,7 @@ export function EpisodeDetail({ row, seasons, editHref, backHref }: {
         <dl className="detail-meta">
           <div><dt>Season</dt><dd>{seasonName(seasons, row)}</dd></div>
           <div><dt>Period</dt><dd>{periodLabel(row)}</dd></div>
-          <div><dt>Rating</dt><dd>{ratingLabel(row.rating)}</dd></div>
+          <div><dt>Rating</dt><dd><Rating rating={row.rating} /></dd></div>
         </dl>
       </aside>
       {row.storyline && <section className="detail-story" aria-labelledby="story-heading">

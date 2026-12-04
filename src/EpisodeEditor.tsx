@@ -4,11 +4,11 @@ import { draftKey, episodeWasPurged, purgeKey, readEpisodeDraft, removeMatchingD
 import { PHOTO_LIMIT, type PhotoChange } from './photos';
 import { PhotoWorkStopped, StalePhotos, uploadQueuedPhoto, type QueuedPhoto } from './photoUploads';
 import { PhotoEditor } from './PhotoEditor';
-import { ratingLabel } from './archive';
+import { ratingLabel, seasonChoices } from './archive';
 import { coverageFor, periodFor, periodLabel } from './periods';
 import { Chevron, PeriodCoverage, PeriodPicker, type PeriodSelection } from './PeriodPicker';
 
-const ratingHelp = 'Enter a rating from 1 to 10 with at most one decimal place (for example, 7.5), or leave it blank.';
+const ratingError = 'Use 1–10, with at most one decimal place.';
 const validRating = (value: string) => /^(?:[1-9](?:\.[0-9])?|10(?:\.0)?)?$/.test(value);
 
 const periodNames = { undated: 'Undated', day: 'Day', week: 'Week (Monday–Sunday)', month: 'Month', custom: 'Custom range' };
@@ -121,8 +121,10 @@ export function EpisodeEditor({ id, scope, data, store, refresh, purgedIds, onCu
 
   const { fields } = draft;
   // Derive the usable assignment without rewriting the recovered draft or its revision.
-  const seasonId = data.seasons.find(({ id }) => id === fields.season)?.id ?? null;
-  const missingSeason = !!fields.season && seasonId === null;
+  const choices = seasonChoices(data.seasons, data.episodes.filter((row) => !purgedIds.has(row.id) && !episodeWasPurged(scope, row.id)), data.currentSeasonId);
+  const missingSeason = !!fields.season && !choices.named.some(({ id }) => id === fields.season);
+  const selectedSeason = choices.resolve(fields.season && !missingSeason ? fields.season : null);
+  const seasonId = selectedSeason?.id ?? null;
   const period = periodFor(fields.kind, fields.date, fields.end);
   const rating = fields.rating ?? current?.rating?.toString() ?? '';
   const ratingText = rating.trim();
@@ -295,7 +297,7 @@ export function EpisodeEditor({ id, scope, data, store, refresh, purgedIds, onCu
   async function mutate(action: 'save' | 'trash') {
     if (locked.current || blocked || (target && episodeWasPurged(scope, target))) return;
     if (action === 'save' && !saveFields) {
-      setError(!fields.title.trim() ? 'Enter a title.' : ratingInvalid ? ratingHelp : 'Choose a valid period. The end date cannot be before the start date.');
+      setError(!fields.title.trim() ? 'Enter a title.' : ratingInvalid ? ratingError : 'Choose a valid period. The end date cannot be before the start date.');
       return;
     }
     if (action === 'trash' && !current) return;
@@ -396,20 +398,21 @@ export function EpisodeEditor({ id, scope, data, store, refresh, purgedIds, onCu
           <label className="writing-synopsis">Episode Synopsis<textarea rows={2} value={fields.synopsis} onChange={(e) => change('synopsis', e.target.value)} /></label>
         </div>
         <div className="episode-options">
-          <label>Season<select value={seasonId ?? ''} aria-describedby={missingSeason ? 'episode-season-unavailable' : undefined}
-            onChange={(e) => change('season', e.target.value)}><option value="">Unassigned</option>
-            {data.seasons.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}</select></label>
+          {choices.named.length || choices.unassigned ? <label>Season<select value={seasonId ?? ''} aria-describedby={missingSeason ? 'episode-season-unavailable' : undefined}
+            onChange={(e) => change('season', e.target.value)}>
+            {choices.unassigned && <option value="">Unassigned</option>}
+            {choices.named.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}</select></label> :
+            <p className="label">No seasons yet.</p>}
           {missingSeason && <p id="episode-season-unavailable" className="label" role="status">
-            The selected season is no longer available. Saving will leave this episode Unassigned unless you choose another season.
+            The selected season is no longer available. Saving will {selectedSeason ? `use ${selectedSeason.name}` : 'leave this episode Unassigned'} unless you choose another season.
           </p>}
           <button ref={periodTrigger} className="period-trigger" type="button" aria-haspopup="dialog" aria-expanded={periodOpen}
             aria-label={`Period: ${period ? periodLabel(period) : 'Choose a valid period'}`} onClick={() => setPeriodOpen(true)}>
             <span>Period</span><strong>{period ? periodLabel(period) : 'Choose a valid period'} <Chevron direction="down" /></strong>
           </button>
           <div className="episode-rating-field">
-            <label>Rating<input inputMode="decimal" value={rating} aria-describedby="episode-rating-help"
+            <label>Rating<input inputMode="decimal" value={rating} aria-describedby={error === ratingError ? 'editor-feedback' : undefined}
               aria-invalid={ratingInvalid || undefined} onChange={(event) => change('rating', event.target.value)} /></label>
-            <p className="label" id="episode-rating-help">{ratingHelp}</p>
           </div>
           <div aria-live="polite">{coverage && <PeriodCoverage coverage={coverage} />}</div>
         </div>
