@@ -934,3 +934,31 @@ it('announces validation and failed-save feedback beside Save, not below the pho
   expect(screen.getByRole('alert').parentElement).toBe(feedback);
   expect(value('Rating')).toBe('9');
 });
+
+it('keeps icon-only reorder actions named and removal confirmation keyboard-safe', async () => {
+  const entries: Photo[] = ['one', 'two'].map((id, position) => ({ id, position, state: 'ready', is_cover: position === 0,
+    display_path: `${id}/display.webp`, thumbnail_path: `${id}/thumbnail.webp` }));
+  const photos: PhotoStore = { download: vi.fn(async () => { throw new Error('no preview in this fixture'); }),
+    upload: vi.fn(), remove: vi.fn(), change: vi.fn() };
+  setup('#/edit/first', [{ ...original, photos: entries }], [], null, photos);
+  const first = await screen.findByRole('group', { name: 'Actions for photo 1' });
+  const second = screen.getByRole('group', { name: 'Actions for photo 2' });
+  const earlier = within(first).getByRole('button', { name: 'Move photo 1 earlier' }) as HTMLButtonElement;
+  const later = within(second).getByRole('button', { name: 'Move photo 2 later' }) as HTMLButtonElement;
+  for (const arrow of [earlier, later]) {
+    expect(arrow.disabled).toBe(true);
+    expect(arrow.textContent).toBe('');
+    expect(arrow.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
+  }
+  expect(within(second).getByRole('button', { name: 'Set as cover: photo 2' })).toBeTruthy();
+  const remove = within(second).getByRole('button', { name: 'Remove photo 2' });
+  fireEvent.click(remove);
+  const confirm = within(second).getByRole('group', { name: 'Confirm: Remove photo 2' });
+  const keep = within(confirm).getByRole('button', { name: 'Keep photo' });
+  expect(document.activeElement).toBe(keep);
+  fireEvent.click(keep);
+  expect(document.activeElement).toBe(within(second).getByRole('button', { name: 'Remove photo 2' }));
+  expect(photos.change).not.toHaveBeenCalled();
+  expect(screen.getByLabelText('Add photos').hasAttribute('aria-describedby')).toBe(false);
+  expect(screen.queryByText(/Canon stores resized WebP/)).toBeNull();
+});

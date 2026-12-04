@@ -3,6 +3,12 @@ import { PrivatePhoto } from './EpisodePhotos';
 import { PHOTO_LIMIT, readyPhotos, type Photo, type PhotoChange } from './photos';
 import type { QueuedPhoto } from './photoUploads';
 
+function MoveArrow({ later }: { later?: boolean }) {
+  return <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+    <path d={later ? 'M3 8h10m-4-4 4 4-4 4' : 'M13 8H3m4-4L3 8l4 4'} />
+  </svg>;
+}
+
 export function PhotoEditor({ photos, queue, disabled, select, unqueue, retry, change }: {
   photos: Photo[]; queue: QueuedPhoto[]; disabled: boolean;
   select: (files: File[]) => void; unqueue: (id: string) => void; retry: (job: QueuedPhoto) => void;
@@ -42,9 +48,8 @@ export function PhotoEditor({ photos, queue, disabled, select, unqueue, retry, c
       <div>
         <h2 id="edit-photos" className="archive-kicker">Photos</h2>
         <p className="photo-editor-count">{occupied} of {PHOTO_LIMIT} slots used</p>
-        <p id="photo-upload-help" className="label">Canon stores resized WebP images, not originals. Selected files stay in this tab until saved.</p>
       </div>
-      <label className="photo-editor-upload">Add photos<input type="file" multiple accept="image/*" disabled={disabled || occupied >= PHOTO_LIMIT} aria-describedby="photo-upload-help"
+      <label className="photo-editor-upload">Add photos<input type="file" multiple accept="image/*" disabled={disabled || occupied >= PHOTO_LIMIT}
         onChange={(event) => { select(Array.from(event.target.files ?? [])); event.target.value = ''; }} /></label>
     </header>
     {ordered.length > 0 && <>
@@ -60,13 +65,13 @@ export function PhotoEditor({ photos, queue, disabled, select, unqueue, retry, c
             <div className="photo-editor-thumb"><PrivatePhoto path={photo.thumbnail_path} alt="" fallback={<span>Preview unavailable</span>} /></div>
             <div className="photo-editor-card-body">
               <p className="photo-editor-caption">Photo {index + 1}{isCover && ' · Cover'}</p>
-              <div className="photo-editor-order" role="group" aria-label={`Order photo ${index + 1}`}>
-                <button type="button" aria-label={`Move photo ${index + 1} earlier`} disabled={disabled || index === 0} onClick={() => move(index, -1)}><span aria-hidden="true">← </span>Earlier</button>
-                <button type="button" aria-label={`Move photo ${index + 1} later`} disabled={disabled || index === ordered.length - 1} onClick={() => move(index, 1)}>Later<span aria-hidden="true"> →</span></button>
+              <div className="photo-editor-card-actions" role="group" aria-label={`Actions for photo ${index + 1}`}>
+                <button className="photo-editor-move" type="button" aria-label={`Move photo ${index + 1} earlier`} disabled={disabled || index === 0} onClick={() => move(index, -1)}><MoveArrow /></button>
+                <button className="photo-editor-move" type="button" aria-label={`Move photo ${index + 1} later`} disabled={disabled || index === ordered.length - 1} onClick={() => move(index, 1)}><MoveArrow later /></button>
+                {!photo.is_cover && <button type="button" aria-label={`Set as cover: photo ${index + 1}`} disabled={disabled}
+                  onClick={() => layout(ordered, photo.id)}><span className="photo-editor-cover-full">Set as cover</span><span className="photo-editor-cover-short">Cover</span></button>}
+                {removal(photo, `Remove photo ${index + 1}`)}
               </div>
-              {!photo.is_cover && <button type="button" aria-label={`Set as cover: photo ${index + 1}`} disabled={disabled}
-                onClick={() => layout(ordered, photo.id)}>Set as cover</button>}
-              {removal(photo, `Remove photo ${index + 1}`)}
             </div>
           </li>;
         })}
