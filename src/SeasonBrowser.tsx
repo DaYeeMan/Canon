@@ -1,10 +1,11 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useId, useRef, useState, type FormEvent } from 'react';
 import { episodeHref, orderEpisodes, orderSeasons, rankEpisodes, ratingLabel } from './archive';
 import type { Episode, JournalData, Season } from './episodes';
 import { EpisodePhotos, PrivatePhoto } from './EpisodePhotos';
 import { coverPhoto } from './photos';
 import { periodLabel } from './periods';
 import { ArchiveScrollStrip } from './ArchiveScrollStrip';
+import { BackToArchive } from './BackToArchive';
 
 export type SeasonAction = { kind: 'current'; id: string | null } | { kind: 'create'; name: string } |
   { kind: 'rename'; id: string; name: string } | { kind: 'delete'; id: string };
@@ -42,7 +43,7 @@ export function SeasonsSettings({ data, initialSeason, manage, pending, error, b
   const current = data.seasons.find(({ id }) => id === data.currentSeasonId);
   const isCurrent = !!season && season.id === current?.id;
   return <section className="season-settings">
-    <a className="archive-back" href={backHref}><span aria-hidden="true">←</span> Back to archive</a>
+    <BackToArchive href={backHref} />
     <h1>Manage seasons</h1>
     <p>Current season: {current?.name ?? 'None'}</p>
     {current && <button className="text-button" disabled={pending}
@@ -151,18 +152,8 @@ function SeasonEpisodes({ rows, ordinal }: { rows: Episode[]; ordinal: string })
       </ArchiveScrollStrip>
     </section>
     <section className="archive-preview" aria-label="Episode preview" aria-live="polite">
-      <a href={episodeHref(preview)} aria-label={`Open episode ${current + 1}: ${preview.title}`} aria-describedby="preview-context" className="archive-preview-link">
-        <Thumbnail row={preview} />
-        <div className="preview-copy">
-          <p id="preview-context" className="preview-meta">
-            <span className="archive-kicker">Episode {String(current + 1).padStart(2, '0')}</span>
-            <span>{periodLabel(preview)}</span><span>{ratingLabel(preview.rating)}</span>
-          </p>
-          <h2>{preview.title}</h2>
-          {preview.synopsis && <p className="preview-synopsis">{preview.synopsis}</p>}
-          <span className="preview-action" aria-hidden="true">Open episode →</span>
-        </div>
-      </a>
+      <EpisodePreviewCard row={preview} number={`Episode ${String(current + 1).padStart(2, '0')}`}
+        context={periodLabel(preview)} linkLabel={`Open episode ${current + 1}: ${preview.title}`} />
     </section>
     <section className="archive-index" aria-labelledby="index-heading">
       <h2 id="index-heading">Episodes</h2>
@@ -173,17 +164,31 @@ function SeasonEpisodes({ rows, ordinal }: { rows: Episode[]; ordinal: string })
   </>;
 }
 
+function EpisodePreviewCard({ row, number, context, linkLabel }: { row: Episode; number: string; context: string; linkLabel: string }) {
+  const description = useId();
+  const synopsisId = `${description}-synopsis`;
+  return <a href={episodeHref(row)} aria-label={linkLabel} aria-describedby={row.synopsis ? `${description} ${synopsisId}` : description} className="archive-preview-link">
+    <Thumbnail row={row} />
+    <div className="preview-copy">
+      <p id={description} className="preview-meta"><span className="archive-kicker">{number}</span><span>{context}</span><span>{ratingLabel(row.rating)}</span></p>
+      <h2>{row.title}</h2>
+      {row.synopsis && <p className="preview-synopsis" id={synopsisId}>{row.synopsis}</p>}
+      <span className="preview-action" aria-hidden="true">Open episode →</span>
+    </div>
+  </a>;
+}
+
 function Thumbnail({ row }: { row: Episode }) {
   const cover = coverPhoto(row.photos);
   const placeholder = <svg viewBox="0 0 24 24" focusable="false"><path d="M6 3h8l4 4v14H6z M14 3v5h4 M9 12h6 M9 16h6" /></svg>;
   return <span className="archive-thumbnail" aria-hidden="true">{cover ? <PrivatePhoto key={cover.id} path={cover.thumbnail_path} alt="" fallback={placeholder} /> : placeholder}</span>;
 }
 
-function EpisodeRows({ rows, label, offset = 0, seasons }: { rows: Episode[]; label: string; offset?: number; seasons?: Season[] }) {
+function EpisodeRows({ rows, label, offset = 0 }: { rows: Episode[]; label: string; offset?: number }) {
   return <ol className="archive-rows" start={offset + 1} aria-label={label} role="list">
     {rows.map((row, index) => {
       const context = `archive-context-${row.id}`;
-      const meta = seasons ? `${ratingLabel(row.rating)} · ${seasonName(seasons, row)}` : row.period_start ? periodLabel(row) : '';
+      const meta = row.period_start ? periodLabel(row) : '';
       return <li key={row.id}>
         <a href={episodeHref(row)} aria-label={row.title} aria-describedby={`${row.synopsis ? `${context}-synopsis ` : ''}${meta ? `${context}-meta` : ''}`.trim() || undefined}>
           <span className="row-number" aria-hidden="true">{String(offset + index + 1).padStart(2, '0')}</span>
@@ -202,8 +207,12 @@ const seasonName = (seasons: Season[], row: Episode) => seasons.find(({ id }) =>
 
 export function TopRated({ rows, seasons }: { rows: Episode[]; seasons: Season[] }) {
   const ranked = rankEpisodes(rows);
-  return <section className="archive-ranking"><p className="archive-kicker">Across the journal</p><h1>Top-rated</h1>
-    {ranked.length > 0 ? <EpisodeRows label="Ranked episodes" rows={ranked} seasons={seasons} /> : <p>No rated episodes yet.</p>}
+  return <section className="archive-ranking"><h1>Top-rated</h1>
+    {ranked.length > 0 ? <ol className="archive-ranked-cards" aria-label="Ranked episodes" role="list">
+      {ranked.map((row, index) => <li key={row.id} className="archive-preview">
+        <EpisodePreviewCard row={row} number={`Rank ${String(index + 1).padStart(2, '0')}`} context={seasonName(seasons, row)} linkLabel={row.title} />
+      </li>)}
+    </ol> : <p>No rated episodes yet.</p>}
   </section>;
 }
 
@@ -212,7 +221,7 @@ export function EpisodeDetail({ row, seasons, editHref, backHref }: {
 }) {
   return <section className="archive-detail">
     <div className="detail-toolbar">
-      <a href={backHref}><span aria-hidden="true">← </span>Back to archive</a>
+      <BackToArchive href={backHref} />
       {row && <a className="detail-edit" href={editHref}>Edit episode</a>}
     </div>
     {!row ? <h1>Episode not found.</h1> : <article className="detail-reading">

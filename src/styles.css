@@ -76,7 +76,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid #9c3a2c; outline-
   background: var(--panel); font-size: 0.875rem;
 }
 .editor-feedback p { margin: 0; }
-.editor-save { min-height: 35px; padding: 0 10px; font-size: 0.6875rem; font-weight: 800; }
+.editor-save { display: inline-flex; align-items: center; justify-content: center; min-height: 35px; padding: 0 10px; font-size: 0.6875rem; font-weight: 800; }
 .episode-form {
   min-inline-size: 0; display: grid; align-items: start; gap: 24px 28px;
   margin: 0 0 14px; padding: 14px 0 0; border: 0;
@@ -148,12 +148,20 @@ main:has(.journal-header) { padding-block-start: 0; }
   font-size: 0.78rem; font-weight: 750; color: var(--muted); text-decoration: none;
 }
 .journal-nav a:not(.journal-new)[aria-current] { color: var(--ink); box-shadow: inset 0 -2px var(--accent); }
-.journal-nav a:hover, .detail-toolbar a:hover, .journal-signout:hover { text-decoration: underline; }
+.journal-nav a:not(.archive-hover-underline):hover, .detail-toolbar a:not(.archive-hover-underline):hover, .journal-signout:hover { text-decoration: underline; }
 .journal-nav .journal-new {
-  justify-content: center; gap: 0.3rem; margin-inline-start: auto; padding-inline: 0.7rem;
+  justify-content: center; margin-inline-start: auto; padding-inline: 0.7rem;
   color: var(--on); background: var(--action); border-radius: 3px;
 }
-.journal-new > :first-child { font-size: 1.18rem; line-height: 1; }
+.journal-new-icon { font-size: 1.18rem; line-height: 1; }
+/* One stroke covers both glyph and label without changing layout or focus styling. */
+.archive-hover-underline { text-decoration: none; }
+.archive-control-label { display: inline-flex; align-items: center; gap: 0.35rem; position: relative; }
+.archive-control-label::after {
+  content: ''; position: absolute; inset-inline: 0; inset-block-end: -2px;
+  border-block-end: 1px solid currentColor; visibility: hidden; pointer-events: none;
+}
+.archive-hover-underline:hover:not(:disabled) > .archive-control-label::after { visibility: visible; }
 .journal-signout { background: none; padding: 0; border: 0; white-space: nowrap; }
 .detail-intro .archive-kicker { color: var(--accent); }
 .season-navigation { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 0.65rem; margin-block: 0.4rem 0.65rem; }
@@ -216,7 +224,7 @@ main:has(.journal-header) { padding-block-start: 0; }
 .rating-star { color: var(--accent); font-size: 0.875rem; }
 .rating-strip { --plot-height: 79px; margin-block-start: 7px; padding-block-end: 4px; }
 .rating-slots {
-  position: relative; isolation: isolate; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(49px, 1fr);
+  position: relative; isolation: isolate; display: grid; grid-auto-flow: column; grid-auto-columns: clamp(49px, calc((100vw - 102px) / 8), 105px);
   gap: 6px; width: max-content; min-width: 100%; padding-inline: 2px;
 }
 .rating-slots::before {
@@ -245,6 +253,7 @@ main:has(.journal-header) { padding-block-start: 0; }
 .rating-slot:focus-visible .rating-bar { outline: 2px solid currentColor; outline-offset: -3px; }
 .rating-slot:focus-visible .rating-dash { outline: 2px solid var(--ink); outline-offset: 1px; }
 .archive-preview { margin-block: 6px 14px; }
+.archive-ranked-cards { margin: 0; padding: 0; list-style: none; }
 .archive-preview-link, .archive-rows a { display: grid; align-items: center; color: var(--ink); text-decoration: none; }
 .archive-preview-link {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.22fr); gap: 19px; padding: 8px;
@@ -480,7 +489,6 @@ main:has(.journal-header) { padding-block-start: 0; }
   .archive-index .archive-rows a { min-height: 39px; }
   .archive-index .row-copy strong { font-weight: 850; }
   .archive-index :is(.row-synopsis, .row-meta, .row-number) { font-size: 10px; }
-  .rating-slots:has(> .rating-slot:only-child) { grid-auto-columns: 105px; }
   .detail-toolbar { padding-block: 13px 16px; margin: 0 0 14px; }
   .detail-toolbar a { min-height: 35px; font-size: 11px; font-weight: 800; }
   .episode-journal .detail-reading h1 { line-height: 0.95; font-weight: 500; letter-spacing: -0.045em; }
@@ -505,4 +513,80 @@ main:has(.journal-header) { padding-block-start: 0; }
 }
 @media (max-width: 650px) {
   .journal-header:has(~ .editor-heading) { margin-block-end: 0; }
+}
+
+/* Episode period: the Archive Index calendar, centered on desktop and a sheet on phones. */
+.period-trigger {
+  display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 8px;
+  min-height: 38px; padding: 4px 2px 4px 0; border: 0; border-block-end: 1px solid var(--rule);
+  border-radius: 0; background: transparent; color: var(--accent); font-size: 11px; font-weight: 800; text-align: start;
+}
+.period-trigger strong { display: flex; align-items: center; gap: 4px; text-align: end; }
+.period-trigger svg { flex: none; }
+.period-dialog {
+  --period-selected: #f2ddd5;
+  width: min(calc(100% - 32px), 444px); max-width: none; max-height: calc(100% - 32px);
+  padding: 0; border: 1px solid var(--rule); border-radius: 4px; background: var(--paper); color: var(--ink);
+  box-shadow: 0 5px 21px #2a181825; overscroll-behavior: contain;
+}
+.period-dialog::backdrop { background: #23231f78; }
+html:has(.period-dialog[open]) { overflow: hidden; }
+.period-sheet { padding: 14px 17px 12px; font-size: 12px; }
+.period-heading, .period-month-nav, .period-legend, .period-bottom, .period-buttons {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+.period-heading { margin-block-end: 7px; }
+.period-heading h2 { margin: 0; font: 650 24px/1 var(--editorial); letter-spacing: -0.03em; }
+.period-dialog button:disabled { cursor: not-allowed; }
+.period-icon, .period-modes button, button.period-day, .period-undated, .period-month-choice, .period-cancel {
+  border: 0; background: transparent; color: var(--ink); padding: 0;
+}
+.period-icon { display: grid; place-items: center; width: 33px; min-height: 32px; color: var(--muted); }
+.period-modes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-block-end: 1px solid var(--rule); margin-block-end: 6px; }
+.period-modes button {
+  min-height: 34px; width: 100%; border-radius: 0; border-block-end: 2px solid transparent;
+  color: var(--muted); font-size: 11px; padding-inline: 3px;
+}
+.period-modes button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 850; }
+.period-month-nav { margin: 3px 0 2px; }
+.period-month-choice { width: 100%; min-height: 34px; border: 1px solid var(--rule); margin: 3px 0 7px; }
+.period-weekdays, .period-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); align-items: center; text-align: center; gap: 2px; }
+.period-weekdays { color: var(--muted); font-size: 10px; margin-block-end: 2px; padding-inline: 1px; }
+.period-week { border: 1px solid transparent; border-radius: 2px; }
+.period-day, button.period-day { display: grid; place-items: center; width: 100%; min-height: 34px; font-size: 11px; border: 1px solid transparent; }
+.period-day.is-other, button.period-day.is-other { color: var(--muted); }
+.period-week.is-selected, .period-day.is-selected, button.period-day.is-selected, .period-month-choice[aria-pressed="true"] {
+  background: var(--period-selected); border-color: var(--accent);
+}
+.period-day.is-covered, button.period-day.is-covered { color: var(--accent); font-weight: 900; text-decoration: underline 2px; text-underline-offset: 4px; }
+button.period-day:hover:not(:disabled) { border-color: var(--rule); }
+.period-day:focus-visible, .period-modes button:focus-visible { outline-offset: -2px; }
+.period-legend { flex-wrap: wrap; margin: 4px 0; font-size: 11px; color: var(--muted); }
+.period-legend span { display: inline-flex; gap: 5px; align-items: center; }
+.period-legend i { width: 10px; height: 6px; border-block-end: 2px solid var(--accent); }
+.period-undated { margin-inline-start: auto; min-height: 32px; padding-inline: 4px; text-decoration: underline; color: var(--accent); }
+.period-undated[aria-pressed="true"] { font-weight: 850; }
+.period-date-entry { margin: 0 0 7px; color: var(--muted); }
+.period-date-entry summary { width: fit-content; padding: 5px 2px; cursor: pointer; }
+.period-date-entry > div { display: flex; flex-wrap: wrap; gap: 6px 12px; padding-block-start: 4px; }
+.period-date-entry label { display: grid; gap: 4px; }
+.period-date-entry input { font: inherit; color: var(--ink); min-height: 32px; border: 1px solid var(--rule); background: transparent; }
+.period-bottom { border-block-start: 1px solid var(--rule); padding-block-start: 8px; align-items: flex-end; }
+.period-summary { min-width: 0; overflow-wrap: anywhere; }
+.period-summary p { margin-block: 2px 0; color: var(--muted); }
+.period-summary .period-coverage { margin: 3px 0; border: 0; padding: 0; background: transparent; }
+.period-summary ul { margin: 2px 0; padding-inline-start: 16px; }
+.period-buttons { flex-shrink: 0; }
+.period-buttons button { min-height: 34px; font-size: 11px; font-weight: 800; padding: 3px 8px; }
+.period-cancel { text-decoration: underline; }
+@media (max-width: 650px) {
+  .period-trigger { min-height: 44px; }
+  .period-dialog { margin-block: auto 12px; width: calc(100% - 24px); max-height: calc(100% - 24px); }
+  .period-sheet { padding: 10px 12px; }
+  .period-icon { width: 44px; }
+  .period-icon, .period-modes button, .period-month-choice, .period-undated, .period-buttons button, .period-date-entry input { min-height: 44px; }
+  .period-day, button.period-day { min-height: 39px; }
+  .period-date-entry input { font-size: 16px; max-width: 100%; }
+  .period-bottom { flex-wrap: wrap; }
+  .period-buttons { margin-inline-start: auto; }
 }

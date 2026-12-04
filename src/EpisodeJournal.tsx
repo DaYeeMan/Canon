@@ -5,6 +5,7 @@ import { EpisodeDetail, SeasonBrowser, SeasonsSettings, TopRated, type SeasonAct
 import { EpisodeEditor } from './EpisodeEditor';
 import { EpisodePhotos, PhotoStoreContext } from './EpisodePhotos';
 import { BackupView } from './BackupView';
+import { BackToArchive } from './BackToArchive';
 import { periodLabel } from './periods';
 import { episodeWasPurged, reconcilePurgedDrafts } from './episodeDrafts';
 
@@ -156,8 +157,8 @@ export function EpisodeJournal({ store, scope, hash, signOut }: { store: Episode
       <nav aria-label="Journal" className="journal-nav">
         <a href={home} aria-current={inHome ? 'page' : undefined} onClick={() => { setConfirm(null); setBrowsing(undefined); }}>Episodes</a>
         <a href={topRated} aria-current={ranking ? 'page' : undefined}>Top-rated</a>
-        <a className="journal-new" href="#/new" aria-label="New episode" aria-current={hash === '#/new' ? 'page' : undefined} onClick={() => setConfirm(null)}>
-          <span aria-hidden="true">+</span><span className="journal-new-label" aria-hidden="true">New episode</span>
+        <a className="journal-new archive-hover-underline" href="#/new" aria-label="New episode" aria-current={hash === '#/new' ? 'page' : undefined} onClick={() => setConfirm(null)}>
+          <span className="archive-control-label" aria-hidden="true"><span className="journal-new-icon">+</span><span className="journal-new-label">New episode</span></span>
         </a>
       </nav>
       <button className="journal-signout" onClick={() => void signOut()}>Sign out</button>
@@ -171,11 +172,11 @@ export function EpisodeJournal({ store, scope, hash, signOut }: { store: Episode
       onSaved={(row, message, navigate, expectedVersion) => {
         if (episodeWasPurged(scope, row.id)) return;
         apply(row, expectedVersion);
-        setNotice(message);
+        if (message) setNotice(message);
         if (navigate && window.location.hash === hash) window.location.hash = id && !row.trashed_at ? episodeHref(row) : home;
       }}
       clearNotice={() => setNotice('')} /> : inTrash ? <>
-      <a className="archive-back" href={home} onClick={() => setConfirm(null)}><span aria-hidden="true">←</span> Back to archive</a>
+      <BackToArchive href={home} onClick={() => setConfirm(null)} />
       <h1>Trash</h1>
       {rows.length === 0 ? <p>Trash is empty.</p> : <ul className="episodes" aria-label="Trashed episodes">
         {rows.map((row) => <li key={row.id}>

@@ -8,6 +8,20 @@ import type { Photo, PhotoStore } from './photos';
 import { createLocationStore } from './location';
 
 const button = (name: string) => screen.getByRole('button', { name });
+const periodTrigger = () => screen.getByRole('button', { name: /^Period:/ });
+const picker = () => screen.getByRole('dialog', { name: 'Episode period' });
+const pickButton = (name: string | RegExp) => within(picker()).getByRole('button', { name });
+const openPeriod = () => fireEvent.click(periodTrigger());
+function enterPeriod(kind: string, label: string, text: string) {
+  openPeriod();
+  fireEvent.click(pickButton(kind));
+  fireEvent.click(within(picker()).getByText('Enter dates'));
+  change(label, text);
+}
+function pickDay(text: string) {
+  enterPeriod('Day', 'Day', text);
+  fireEvent.click(pickButton('Apply day'));
+}
 const change = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label, { exact: true }), { target: { value } });
 const value = (label: string) => (screen.getByLabelText(label, { exact: true }) as HTMLInputElement).value;
 function setup(hash = '#/', initial: Episode[] = [], initialSeasons: Season[] = [{ id: 's', name: 'Small Hours', created_at: '2026-01-01T00:00:00Z' }], current: string | null = null, photos?: PhotoStore) {
@@ -59,7 +73,14 @@ function setup(hash = '#/', initial: Episode[] = [], initialSeasons: Season[] = 
 const original: Episode = { id: 'first', title: 'Original', synopsis: null, storyline: null, season_id: null,
   period_kind: 'undated', period_start: null, period_end: null, trashed_at: null, version: 'old', rating: null, created_at: '2026-01-01T00:00:00Z' };
 
-beforeEach(() => localStorage.clear());
+beforeEach(() => {
+  localStorage.clear();
+  // jsdom lacks the native dialog methods. Real focus trapping and backdrop are checked in Chromium.
+  Object.defineProperties(HTMLDialogElement.prototype, {
+    showModal: { configurable: true, value(this: HTMLDialogElement) { this.open = true; } },
+    close: { configurable: true, value(this: HTMLDialogElement) { this.open = false; } },
+  });
+});
 afterEach(cleanup);
 
 it('saves title-only, reopens in a new mount, then trashes, restores and explicitly purges', async () => {
@@ -74,7 +95,7 @@ it('saves title-only, reopens in a new mount, then trashes, restores and explici
   window.history.replaceState(null, '', `/#/edit/${savedId}`);
   app.mount();
   await screen.findByDisplayValue('New entry');
-  expect(value('Period')).toBe('undated');
+  expect(periodTrigger().textContent).toContain('Undated');
   fireEvent.click(button('Move to Trash'));
   await screen.findByText('Moved to Trash.');
   expect(screen.queryByText('New entry')).toBeNull();
@@ -100,8 +121,12 @@ it('shows advisory coverage and saves an overlapping range, text, and season', a
   change('Episode Synopsis', 'Short');
   change('Storyline', 'First\n\nSecond');
   change('Season', 's');
-  change('Period', 'week');
-  change('Day in week', '2026-03-12');
+  enterPeriod('Week', 'Day in week', '2026-03-15');
+  expect(pickButton('March 12, 2026, covered by an episode').getAttribute('aria-pressed')).toBe('true');
+  expect(within(picker()).getByText(/partial coverage: 1 of 7 days/i)).toBeTruthy();
+  expect(within(picker()).getByText('Reserved')).toBeTruthy();
+  fireEvent.click(pickButton('Apply week'));
+  expect(app.store.save).not.toHaveBeenCalled();
   expect(screen.getByText(/partial coverage: 1 of 7 days/i)).toBeTruthy();
   expect(screen.getByText('Reserved')).toBeTruthy();
   fireEvent.click(button('Save anyway'));
@@ -113,6 +138,7 @@ it('recovers an identity-scoped draft, rejects a stale save, and supports delibe
   const app = setup('#/edit/first', [original]);
   await screen.findByDisplayValue('Original');
   change('Title', 'My draft');
+  pickDay('2026-01-02');
   await app.identity('other');
   await screen.findByText('Episode not found.');
   expect(screen.queryByDisplayValue('My draft')).toBeNull();
@@ -122,17 +148,90 @@ it('recovers an identity-scoped draft, rejects a stale save, and supports delibe
   fireEvent.click(button('Save'));
   await screen.findByText('Newer title');
   expect(value('Title')).toBe('My draft');
+  expect(periodTrigger().textContent).toContain('January 2, 2026');
   expect(screen.getByText('Newer text')).toBeTruthy();
   fireEvent.click(button('Start from newer copy'));
   expect(value('Title')).toBe('Newer title');
   expect(screen.getByText('My draft')).toBeTruthy();
+  expect(screen.getByText('January 2, 2026')).toBeTruthy();
+  expect(periodTrigger().textContent).toContain('Undated');
   change('Title', 'Intentional carry-over');
   fireEvent.click(button('Save'));
-  await screen.findByText('Saved.');
+  await screen.findByRole('heading', { name: 'Intentional carry-over', level: 1 });
+  expect(screen.queryByText('Saved.')).toBeNull();
   expect(app.store.save).toHaveBeenLastCalledWith(expect.objectContaining({ title: 'Intentional carry-over' }), expect.objectContaining({ version: 'newer' }));
 });
 
 const draftKey = (id: string | null, identity = 'owner') => `canon:draft:${JSON.stringify([JSON.stringify(['', identity]), id])}`;
+
+it('cancels without rewriting the draft, applies only to the editor, and restores a civil week after remount', async () => {
+  const saved = { ...original, ...date('2026-03-12') };
+  const app = setup('#/edit/first', [saved]);
+  await screen.findByDisplayValue('Original');
+  change('Title', 'Draft title');
+  const before = localStorage.getItem(draftKey('first'));
+  openPeriod();
+  expect(document.activeElement).toBe(pickButton('Day'));
+  expect(pickButton('March 12, 2026').getAttribute('aria-pressed')).toBe('true');
+  fireEvent.click(pickButton('March 13, 2026'));
+  fireEvent.click(pickButton('Cancel'));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(document.activeElement).toBe(periodTrigger());
+  expect(periodTrigger().textContent).toContain('March 12, 2026');
+  expect(localStorage.getItem(draftKey('first'))).toBe(before);
+  openPeriod();
+  fireEvent.click(pickButton('Week'));
+  fireEvent.click(pickButton('March 15, 2026'));
+  fireEvent(picker(), new Event('cancel', { cancelable: true }));
+  expect(document.activeElement).toBe(periodTrigger());
+  expect(localStorage.getItem(draftKey('first'))).toBe(before);
+  openPeriod();
+  fireEvent.click(pickButton('Week'));
+  fireEvent.click(pickButton('March 15, 2026'));
+  expect(within(picker()).getByText('March 9–15, 2026')).toBeTruthy();
+  fireEvent.click(pickButton('Apply week'));
+  expect(app.store.save).not.toHaveBeenCalled();
+  expect((await app.store.load()).episodes).toEqual([saved]);
+  expect(document.activeElement).toBe(periodTrigger());
+  app.view.unmount();
+  app.mount();
+  await screen.findByText(/draft recovered/i);
+  expect(periodTrigger().textContent).toContain('March 9–15, 2026');
+  fireEvent.click(button('Save'));
+  await screen.findByRole('heading', { name: 'Draft title', level: 1 });
+  expect(screen.queryByText('Saved.')).toBeNull();
+  expect(app.store.save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ title: 'Draft title',
+    period_kind: 'week', period_start: '2026-03-09', period_end: '2026-03-15' }), expect.objectContaining({ version: saved.version }));
+});
+
+it('validates custom dates, shows a fully covered leap month, and can apply Undated without saving', async () => {
+  const month = { period_kind: 'month' as const, period_start: '2024-02-01', period_end: '2024-02-29' };
+  const app = setup('#/edit/first', [{ ...original, ...date('2024-02-15') }, { ...original, ...month, id: 'busy', title: 'Already here' }]);
+  await screen.findByDisplayValue('Original');
+  enterPeriod('Custom range', 'Start date', '2024-02-29');
+  expect((pickButton('Apply range') as HTMLButtonElement).disabled).toBe(true);
+  change('End date', '2024-02-28');
+  expect((pickButton('Apply range') as HTMLButtonElement).disabled).toBe(true);
+  expect(within(picker()).getByText(/end date cannot be before/i)).toBeTruthy();
+  change('End date', '2024-03-02');
+  fireEvent.click(pickButton('Apply range'));
+  expect(periodTrigger().textContent).toContain('February 29 – March 2, 2024');
+  openPeriod();
+  fireEvent.click(pickButton('Month'));
+  fireEvent.click(pickButton(/Select February 2024/));
+  expect(within(picker()).getByText(/full coverage: 29 of 29 days/i)).toBeTruthy();
+  fireEvent.click(pickButton('Apply month'));
+  expect(periodTrigger().textContent).toContain('February 2024');
+  openPeriod();
+  fireEvent.click(pickButton('Undated'));
+  fireEvent.click(pickButton('Apply undated'));
+  expect(periodTrigger().textContent).toContain('Undated');
+  expect(app.store.save).not.toHaveBeenCalled();
+  fireEvent.click(button('Save'));
+  await screen.findByRole('heading', { name: 'Original', level: 1 });
+  expect(screen.queryByText('Saved.')).toBeNull();
+  expect(app.store.save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ period_kind: 'undated', period_start: null, period_end: null }), expect.anything());
+});
 
 it.each(['navigation', 'identity loss'] as const)('clears a confirmed first-save draft after editor unmount via %s', async (exit) => {
   const app = setup('#/new');
@@ -168,7 +267,8 @@ it('keeps in-memory edits and warns before overwriting a different tab’s store
   expect(localStorage.getItem(key)).toContain('Second tab');
   expect(screen.getByRole('alert').textContent).toMatch(/another tab/i);
   fireEvent.click(button('Save'));
-  await screen.findByText('Saved.');
+  await screen.findByRole('heading', { name: 'Keep this in memory', level: 1 });
+  expect(screen.queryByText('Saved.')).toBeNull();
   expect(app.store.save).toHaveBeenCalledWith(expect.objectContaining({ title: 'Keep this in memory' }), expect.any(Object));
   expect(localStorage.getItem(key)).toContain('Second tab');
 });
@@ -296,7 +396,8 @@ it('shows an existing newer copy found during a create retry and only updates af
   expect(screen.getByText('Unacknowledged draft')).toBeTruthy();
   change('Title', 'Deliberate edit');
   fireEvent.click(button('Save'));
-  await screen.findByText('Saved.');
+  await screen.findByRole('heading', { name: 'Deliberate edit', level: 2 });
+  expect(screen.getByRole('status').textContent).toBe('Saved.');
   expect(app.store.save).toHaveBeenLastCalledWith(expect.objectContaining({ title: 'Deliberate edit' }), newer);
 });
 
@@ -347,10 +448,10 @@ it('persists only explicit current-season choices across mounts, including after
   expect(value('Rating')).toBe('7');
   change('Rating', '9');
   change('Season', 't');
-  change('Period', 'day');
-  change('Day', '2025-12-02');
+  pickDay('2025-12-02');
   fireEvent.click(button('Save'));
-  await screen.findByText('Saved.');
+  await screen.findByRole('heading', { name: 'Map in the rain', level: 1 });
+  expect(screen.queryByText('Saved.')).toBeNull();
   await app.go('#/');
   await title('Small Hours');
   fireEvent.click(button('Making Maps'));
@@ -423,11 +524,24 @@ it('ranks saved ratings across seasons from top navigation, excluding unrated an
   await title('Top-rated');
   const ranked = () => within(screen.getByRole('list', { name: 'Ranked episodes' })).getAllByRole('link').map((link) => link.getAttribute('href'));
   expect(ranked()).toEqual([unassigned, other, archiveRow].map(({ id }) => `#/episode/${id}`));
-  await app.go(`#/edit/${other.id}`);
+  expect(screen.queryByText('Across the journal')).toBeNull();
+  const cards = within(screen.getByRole('list', { name: 'Ranked episodes' })).getAllByRole('link');
+  expect(cards.map((link) => link.className)).toEqual(Array(3).fill('archive-preview-link'));
+  expect(cards[0].textContent).toContain('Rank 01');
+  expect(cards[0].textContent).toContain('Unassigned');
+  expect(cards[0].textContent).toContain('9/10');
+  const second = within(screen.getByRole('list', { name: 'Ranked episodes' })).getByRole('link', {
+    name: 'Elsewhere', description: /Rank 02.*Making Maps.*8\/10/,
+  });
+  expect(within(second).getByRole('heading', { name: 'Elsewhere', level: 2 })).toBeTruthy();
+  fireEvent.click(second);
+  await title('Elsewhere');
+  fireEvent.click(screen.getByRole('link', { name: 'Edit episode' }));
   await screen.findByLabelText('Rating');
   change('Rating', '');
   fireEvent.click(button('Save'));
-  await screen.findByText('Saved.');
+  await screen.findByRole('heading', { name: 'Elsewhere', level: 1 });
+  expect(screen.queryByText('Saved.')).toBeNull();
   await app.go('#/top-rated');
   expect(ranked()).toEqual([unassigned, archiveRow].map(({ id }) => `#/episode/${id}`));
   await app.go(`#/episode/${gone.id}`);
@@ -470,7 +584,8 @@ it('recovers a pre-rating draft without clearing the saved rating', async () => 
   await screen.findByDisplayValue('Earlier draft');
   expect(value('Rating')).toBe('6');
   fireEvent.click(button('Save'));
-  await screen.findByText('Saved.');
+  await screen.findByRole('heading', { name: 'Earlier draft', level: 1 });
+  expect(screen.queryByText('Saved.')).toBeNull();
   expect(app.store.save).toHaveBeenCalledWith(expect.objectContaining({ rating: 6 }), expect.any(Object));
 });
 
@@ -484,8 +599,7 @@ it('recovers a draft after its selected season is deleted and saves in the displ
   change('Title', 'Draft title');
   change('Storyline', 'First paragraph.\n\nSecond paragraph.');
   change('Season', 's');
-  change('Period', 'day');
-  change('Day', '2026-05-01');
+  pickDay('2026-05-01');
   const snapshot = localStorage.getItem(draftKey('first'));
   await app.go('#/');
   fireEvent.click(button('Small Hours'));
@@ -504,7 +618,8 @@ it('recovers a draft after its selected season is deleted and saves in the displ
   expect(app.store.save).not.toHaveBeenCalled();
   expect((await app.store.load()).episodes.find(({ id }) => id === saved.id)).toEqual(saved);
   fireEvent.click(button('Save anyway'));
-  await screen.findByText('Saved.');
+  await screen.findByRole('heading', { name: 'Draft title', level: 1 });
+  expect(screen.queryByText('Saved.')).toBeNull();
   expect(app.store.save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
     title: 'Draft title', storyline: 'First paragraph.\n\nSecond paragraph.', season_id: null,
   }), expect.objectContaining({ id: saved.id, version: saved.version }));
@@ -524,7 +639,8 @@ it('refreshes after a selected season is deleted while the editor is open, witho
   expect(localStorage.getItem(draftKey('first'))).toBe(snapshot);
   expect(app.store.save).toHaveBeenCalledTimes(1);
   fireEvent.click(button('Save'));
-  await screen.findByText('Saved.');
+  await screen.findByRole('heading', { name: 'Draft after remote deletion', level: 1 });
+  expect(screen.queryByText('Saved.')).toBeNull();
   expect(app.store.save).toHaveBeenLastCalledWith(expect.objectContaining({ season_id: null }), expect.objectContaining({ version: original.version }));
 });
 
@@ -899,7 +1015,7 @@ it('keeps the full-width photo manager inside the editor fieldset and Save assoc
   const photos: PhotoStore = { download: vi.fn(), upload: vi.fn(), remove: vi.fn(), change: vi.fn() };
   const app = setup('#/edit/first', [original], [], null, photos);
   const title = await screen.findByLabelText('Title');
-  const options = screen.getByLabelText('Period').closest('.episode-options');
+  const options = periodTrigger().closest('.episode-options');
   const manager = screen.getByRole('region', { name: 'Photos' });
   expect(options?.nextElementSibling).toBe(manager);
   expect(manager.parentElement).toBe(title.closest('fieldset'));
@@ -908,7 +1024,8 @@ it('keeps the full-width photo manager inside the editor fieldset and Save assoc
   expect(within(manager).getByLabelText('Add photos')).toBeTruthy();
   change('Title', 'Revised title');
   fireEvent.click(save);
-  await screen.findByText('Saved.');
+  await screen.findByRole('heading', { name: 'Revised title', level: 1 });
+  expect(screen.queryByText('Saved.')).toBeNull();
   expect(app.store.save).toHaveBeenCalledOnce();
 });
 
