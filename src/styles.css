@@ -297,18 +297,18 @@ main:has(.journal-header) { padding-block-start: 0; }
 .row-chevron { justify-self: end; color: var(--muted); }
 .episode-toolbar {
   display: flex; justify-content: space-between; align-items: center; gap: 0.5rem;
-  padding-block: 0.625rem; border-block-end: 1px solid var(--ink);
+  padding-block: 0.625rem; border-block-end: 1px solid var(--rule);
 }
 .episode-toolbar > :is(.archive-back, .episode-toolbar-action) {
   min-height: 44px; font-size: 0.6875rem; font-weight: 800;
 }
 .episode-toolbar .archive-back { color: var(--accent); }
 .episode-toolbar-action {
-  display: inline-flex; align-items: center; justify-content: center; min-inline-size: 7rem;
+  display: inline-flex; align-items: center; justify-content: center;
   padding-inline: 0.7rem; border-radius: 3px;
 }
 .season-delete { display: block; margin-block-start: 0.5rem; color: var(--accent); }
-.episode-toolbar .detail-edit { color: var(--ink); border: 1px solid var(--rule); text-decoration: none; }
+.episode-toolbar .detail-edit { min-inline-size: 7rem; color: var(--ink); border: 1px solid var(--rule); text-decoration: none; }
 .episode-toolbar .detail-edit:hover { text-decoration: underline; }
 .detail-reading { max-width: 900px; margin-inline: auto; }
 .detail-hero {
