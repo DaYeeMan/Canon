@@ -202,9 +202,9 @@ const seasonName = (seasons: Season[], row: Episode) => seasons.find(({ id }) =>
 
 export function TopRated({ rows, seasons }: { rows: Episode[]; seasons: Season[] }) {
   const ranked = rankEpisodes(rows);
-  return <><p className="archive-kicker">Across the journal</p><h1>Top-rated</h1>
+  return <section className="archive-ranking"><p className="archive-kicker">Across the journal</p><h1>Top-rated</h1>
     {ranked.length > 0 ? <EpisodeRows label="Ranked episodes" rows={ranked} seasons={seasons} /> : <p>No rated episodes yet.</p>}
-  </>;
+  </section>;
 }
 
 export function EpisodeDetail({ row, seasons, editHref, backHref }: {

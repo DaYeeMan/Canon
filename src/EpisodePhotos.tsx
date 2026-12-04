@@ -34,7 +34,10 @@ export function EpisodePhotos({ photos, episodeHref, gallery, episodeTitle }: { 
   }
   if (!gallery && !ordered.length) return null;
   return <section className={`photo-section ${gallery ? 'photo-gallery' : 'detail-photos'}`} aria-label={gallery ? 'Episode photo gallery' : 'Photos'}>
-    {gallery ? <><a className="archive-back" href={episodeHref}>← Back to episode</a><h1>Photo gallery</h1></> :
+    {gallery ? <><a className="archive-back" href={episodeHref}>← Back to episode</a>
+      {episodeTitle && <p className="gallery-context archive-kicker">{episodeTitle}</p>}
+      <h1>Photo gallery</h1>
+      {!!ordered.length && <p className="gallery-count">{ordered.length} {ordered.length === 1 ? 'photo' : 'photos'}</p>}</> :
       <div className="photo-heading"><h2 className="archive-kicker">Photos</h2><a href={`${episodeHref}/photos`}>View all photos ({ordered.length})</a></div>}
     {!ordered.length && <p>No photos in this episode.</p>}
     <ol className={gallery ? 'photo-grid' : 'photo-strip'}>
@@ -43,6 +46,7 @@ export function EpisodePhotos({ photos, episodeHref, gallery, episodeTitle }: { 
           opener.current = event.currentTarget;
           setSelected(photo.id);
         }}><PrivatePhoto path={photo.thumbnail_path} alt="" fallback={<span aria-hidden="true">{i + 1}</span>} /></button>
+        {gallery && <span className="gallery-photo-number" aria-hidden="true">{String(i + 1).padStart(2, '0')}</span>}
       </li>)}
     </ol>
     {index >= 0 && <Viewer photos={ordered} index={index} episodeTitle={episodeTitle} close={close}

@@ -43,7 +43,9 @@ export function EpisodeEditor({ id, scope, data, store, refresh, purgedIds, onCu
   const [otherTabPurge, setOtherTabPurge] = useState<string | null>(null);
   const [showUnavailableDraft, setShowUnavailableDraft] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
-  const [error, setError] = useState('');
+  const [feedback, setFeedback] = useState<{ message: string; area: 'editor' | 'photos' }>({ message: '', area: 'editor' });
+  const { message: error, area: errorArea } = feedback;
+  const setError = (message: string, area: 'editor' | 'photos' = 'editor') => setFeedback({ message, area });
   const [stale, setStale] = useState(false);
   const [busy, setBusy] = useState(false);
   const [queue, setQueue] = useState<QueuedPhoto[]>([]);
@@ -176,20 +178,20 @@ export function EpisodeEditor({ id, scope, data, store, refresh, purgedIds, onCu
     setStale(false);
     setError('');
   }
-  async function refreshCopy() {
+  async function refreshCopy(area: 'editor' | 'photos' = 'editor') {
     try { await refresh(); }
-    catch { setError('Could not load the newer copy. Your edits are still here; try refreshing the saved copy again.'); }
+    catch { setError('Could not load the newer copy. Your edits are still here; try refreshing the saved copy again.', area); }
   }
   async function photoConflict() {
     if (!active.current) return;
     setStale(true);
     setShowUnavailableDraft(true);
-    await refreshCopy();
+    await refreshCopy('photos');
   }
   function selectPhotos(files: File[]) {
     const occupied = new Set([...(current?.photos ?? []).filter(({ state }) => state !== 'removing').map(({ id }) => id), ...queue.map(({ id }) => id)]).size;
     const capacity = Math.max(0, PHOTO_LIMIT - occupied);
-    setError(files.length > capacity ? 'Only eight photos fit in an episode. Extra files were not added.' : '');
+    setError(files.length > capacity ? 'Only eight photos fit in an episode. Extra files were not added.' : '', 'photos');
     setQueue([...queue, ...files.slice(0, capacity).map((file): QueuedPhoto => ({ file, id: crypto.randomUUID(), done: new Set() }))]);
   }
   function acknowledgePhoto(previous: Episode, next: Episode, updateTextDraft: boolean) {
@@ -227,7 +229,7 @@ export function EpisodeEditor({ id, scope, data, store, refresh, purgedIds, onCu
     try {
       const { row, failed } = await uploadJobs(current, [job], true, canContinue);
       if (!active.current) return;
-      if (failed) setError('The upload did not finish. Your saved text and other photos are unchanged.');
+      if (failed) setError('The upload did not finish. Your saved text and other photos are unchanged.', 'photos');
       else onSaved(row, 'Photo uploaded.', false, row.version);
     } finally { locked.current = false; if (active.current) setBusy(false); }
   }
@@ -259,7 +261,7 @@ export function EpisodeEditor({ id, scope, data, store, refresh, purgedIds, onCu
     } catch (problem) {
       if (!active.current) return;
       if (problem instanceof StalePhotos) await photoConflict();
-      else setError('Could not finish the photo change. Retry or reload the saved episode.');
+      else setError('Could not finish the photo change. Retry or reload the saved episode.', 'photos');
     } finally { locked.current = false; if (active.current) setBusy(false); }
   }
   function acceptSavedText(row: Episode, episodeId?: string) {
@@ -341,7 +343,14 @@ export function EpisodeEditor({ id, scope, data, store, refresh, purgedIds, onCu
     </>;
   }
   return <>
-    <h1>{id ? 'Edit episode' : 'New episode'}</h1>
+    <div className="editor-heading">
+      <h1>{id ? 'Edit episode' : 'New episode'}</h1>
+      <button className="editor-save" type="submit" form="episode-edit-form" disabled={busy || blocked}
+        aria-describedby={error && errorArea === 'editor' ? 'editor-feedback' : undefined}>
+        {busy ? 'Working…' : coverage?.covered ? 'Save anyway' : 'Save'}
+      </button>
+    </div>
+    <div id="editor-feedback" className="editor-feedback">{error && errorArea === 'editor' && <p role="alert">{error}</p>}</div>
     {recovered && <p className="label">Draft recovered from this browser.</p>}
     {localWarning === 'changed' && <p role="alert">The stored draft changed in another tab. This tab has not replaced it. Keep this page open until you save these edits.</p>}
     {localWarning === 'unavailable' && <p role="alert">Draft recovery is unavailable in this browser. Keep this page open until you save.</p>}
@@ -354,12 +363,12 @@ export function EpisodeEditor({ id, scope, data, store, refresh, purgedIds, onCu
     {draft.carry?.map((copy, index) => <details className="episode-conflict" key={index} open>
       <summary>Previous draft {index + 1} — copy over the changes you want</summary><Copy fields={copy} data={data} />
     </details>)}
-    <form onSubmit={submit}>
+    <form id="episode-edit-form" onSubmit={submit}>
       <fieldset className="episode-form" disabled={busy}>
         <div className="episode-writing">
           <label>Title<input required value={fields.title} onChange={(e) => change('title', e.target.value)} /></label>
-          <label>Episode Synopsis<textarea rows={3} value={fields.synopsis} onChange={(e) => change('synopsis', e.target.value)} /></label>
-          <label>Storyline<textarea rows={10} value={fields.storyline} onChange={(e) => change('storyline', e.target.value)} /></label>
+          <label>Storyline<textarea className="writing-story" rows={6} value={fields.storyline} onChange={(e) => change('storyline', e.target.value)} /></label>
+          <label className="writing-synopsis">Episode Synopsis<textarea rows={2} value={fields.synopsis} onChange={(e) => change('synopsis', e.target.value)} /></label>
         </div>
         <div className="episode-options">
           <label>Season<select value={seasonId ?? ''} aria-describedby={missingSeason ? 'episode-season-unavailable' : undefined}
@@ -385,16 +394,13 @@ export function EpisodeEditor({ id, scope, data, store, refresh, purgedIds, onCu
             <p>Covered dates: {coverage.dates.map(({ start, end }) => <mark key={start}>{dateRange(start, end)}</mark>)}</p>
             <p>Overlapping episodes:</p><ul>{coverage.titles.map((title, index) => <li key={`${title}:${index}`}>{title}</li>)}</ul>
           </div>}</div>
-          {store.photos && <PhotoEditor photos={current?.photos ?? []} queue={queue} disabled={busy || blocked} select={selectPhotos}
-            unqueue={(id) => setQueue((items) => items.filter((job) => job.id !== id))} retry={(job) => void retryPhoto(job)} change={(action) => void editPhotos(action)} />}
         </div>
+        {store.photos && <PhotoEditor photos={current?.photos ?? []} queue={queue} disabled={busy || blocked} select={selectPhotos}
+          unqueue={(id) => setQueue((items) => items.filter((job) => job.id !== id))} retry={(job) => void retryPhoto(job)} change={(action) => void editPhotos(action)} />}
       </fieldset>
-      {error && <p role="alert">{error}</p>}
+      {error && errorArea === 'photos' && <div className="editor-feedback"><p role="alert">{error}</p></div>}
       {busy && navigationWarning && <p role="status">Wait for the photo save to finish before navigating.</p>}
-      <div className="episode-actions">
-        <button type="submit" disabled={busy || blocked}>{busy ? 'Working…' : coverage?.covered ? 'Save anyway' : 'Save'}</button>
-        {current && !blocked && <button className="text-button" type="button" disabled={busy} onClick={() => void mutate('trash')}>Move to Trash</button>}
-      </div>
+      {current && !blocked && <button className="text-button" type="button" disabled={busy} onClick={() => void mutate('trash')}>Move to Trash</button>}
     </form>
     {discardControl()}
   </>;

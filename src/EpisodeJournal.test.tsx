@@ -894,3 +894,43 @@ it('reports saved text and stops further photo operations when the hash changes 
     expect(localStorage.length).toBe(0);
   } finally { context.mockRestore(); encode.mockRestore(); vi.unstubAllGlobals(); }
 });
+
+it('keeps the full-width photo manager inside the editor fieldset and Save associated with the form', async () => {
+  const photos: PhotoStore = { download: vi.fn(), upload: vi.fn(), remove: vi.fn(), change: vi.fn() };
+  const app = setup('#/edit/first', [original], [], null, photos);
+  const title = await screen.findByLabelText('Title');
+  const options = screen.getByLabelText('Period').closest('.episode-options');
+  const manager = screen.getByRole('region', { name: 'Photos' });
+  expect(options?.nextElementSibling).toBe(manager);
+  expect(manager.parentElement).toBe(title.closest('fieldset'));
+  const save = button('Save') as HTMLButtonElement;
+  expect(save.form).toBe(title.closest('form'));
+  expect(within(manager).getByLabelText('Add photos')).toBeTruthy();
+  change('Title', 'Revised title');
+  fireEvent.click(save);
+  await screen.findByText('Saved.');
+  expect(app.store.save).toHaveBeenCalledOnce();
+});
+
+it('announces validation and failed-save feedback beside Save, not below the photos', async () => {
+  const photos: PhotoStore = { download: vi.fn(), upload: vi.fn(), remove: vi.fn(), change: vi.fn() };
+  const app = setup('#/edit/first', [original], [], null, photos);
+  await screen.findByLabelText('Title');
+  const save = button('Save');
+  const feedback = save.parentElement?.nextElementSibling;
+  const manager = screen.getByRole('region', { name: 'Photos' });
+  change('Rating', '11');
+  fireEvent.click(save);
+  expect(screen.getByRole('alert').parentElement).toBe(feedback);
+  expect(feedback?.textContent).toMatch(/Enter a rating from 1 to 10/);
+  expect(save.getAttribute('aria-describedby')).toBe(feedback?.id);
+  expect((feedback?.compareDocumentPosition(manager) ?? 0) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(app.store.save).not.toHaveBeenCalled();
+  change('Rating', '9');
+  expect(feedback?.textContent).toBe('');
+  vi.mocked(app.store.save).mockRejectedValueOnce(new Error('Fixture save failure'));
+  fireEvent.click(save);
+  expect((await screen.findByRole('alert')).textContent).toBe('Could not complete the action. Your edits are still here.');
+  expect(screen.getByRole('alert').parentElement).toBe(feedback);
+  expect(value('Rating')).toBe('9');
+});
