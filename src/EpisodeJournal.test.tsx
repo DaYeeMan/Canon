@@ -93,6 +93,8 @@ it('searches live episode titles and overlapping dates across seasons without ex
     { ...original, id: 'trash', title: 'Trashed garden', period_kind: 'month', ...bounds, trashed_at: '2024-03-01' },
   ]);
   const trigger = await screen.findByRole('button', { name: 'Search for episode' });
+  const heading = screen.getByRole('heading', { name: 'Episodes' });
+  expect(heading.parentElement?.lastElementChild).toBe(trigger);
   fireEvent.click(trigger);
   const dialog = screen.getByRole('dialog', { name: 'Find an episode' });
   const inside = within(dialog);

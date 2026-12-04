@@ -210,9 +210,8 @@ export function EpisodeJournal({ store, scope, hash, signOut }: { store: Episode
       managingSeasons ? <SeasonsSettings data={data} initialSeason={season} manage={manageSeason} pending={seasonPending}
         error={seasonError} backHref={home} /> :
         <>
-          <div className="archive-search-tools"><button className="archive-search-trigger" type="button" aria-haspopup="dialog"
-            onClick={(event) => { event.currentTarget.focus(); setSearchOpen(true); }}>Search for episode</button></div>
-          <SeasonBrowser data={data} rows={rows} season={season} browse={setBrowsing} manageHref={seasonsRoute} trashHref={trash} backupHref={backupAllowed ? backupRoute : undefined} />
+          <SeasonBrowser data={data} rows={rows} season={season} browse={setBrowsing} manageHref={seasonsRoute} trashHref={trash}
+            backupHref={backupAllowed ? backupRoute : undefined} onSearch={() => setSearchOpen(true)} />
           {searchOpen && <EpisodeSearch rows={rows} onDismiss={() => setSearchOpen(false)} />}
         </>)}
   </section></PhotoStoreContext.Provider>;
