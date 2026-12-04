@@ -149,6 +149,7 @@ main:has(.journal-header) { padding-block-start: 0; }
 .journal-header {
   display: flex; align-items: center; flex-wrap: wrap; gap: 0 1.4rem;
   min-height: 58px; border-block-end: 1px solid var(--rule); margin-block-end: 0.75rem;
+  border-image: linear-gradient(var(--rule), var(--rule)) 1 / 0 0 1px / 0 100vmax;
 }
 .journal-brand { margin-inline-end: 0.75rem; display: inline-flex; align-items: center; gap: 5px; font-size: 22px; font-weight: 800; letter-spacing: -0.07em; }
 .journal-brand svg, .archive-thumbnail svg {
@@ -295,6 +296,7 @@ main:has(.journal-header) { padding-block-start: 0; }
 .row-chevron { justify-self: end; color: var(--muted); }
 .detail-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin-block: 0.25rem 1rem; }
 .detail-toolbar a { gap: 0.35rem; color: var(--accent); }
+.season-delete { display: block; margin-block-start: 0.5rem; color: var(--accent); }
 .detail-toolbar .detail-edit { color: var(--ink); border: 1px solid var(--rule); border-radius: 3px; padding-inline: 0.7rem; }
 .detail-reading { max-width: 900px; margin-inline: auto; }
 .detail-hero {
@@ -356,7 +358,8 @@ main:has(.journal-header) { padding-block-start: 0; }
 .photo-strip, .photo-grid { display: grid; gap: 8px; }
 .photo-strip { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .photo-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); }
-.photo-tile { display: grid; place-items: center; width: 100%; aspect-ratio: 1; overflow: hidden; padding: 0; background: var(--panel); color: var(--ink); border: 1px solid var(--rule); }
+.photo-tile { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; width: 100%; aspect-ratio: 1; overflow: hidden; padding: 0; background: var(--panel); color: var(--ink); border: 1px solid var(--rule); }
+.season-tile-image { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; width: 100%; height: 100%; }
 .photo-viewer {
   --photo-mat: #efe4d1;
   --photo-rule: #d4c5af;
@@ -487,9 +490,9 @@ main:has(.journal-header) { padding-block-start: 0; }
 
 .gallery-context, .gallery-count, .gallery-photo-number { display: none; }
 
-/* The prototype's desktop pad is 968px outside and 912px between its gutters. */
+/* Keep the desktop archive compact without scaling text or images. */
 @media (min-width: 651px) {
-  main.wrap:has(.journal-header) { width: min(100% - 56px, 912px); }
+  main.wrap:has(.journal-header) { width: min(100% - 56px, 864px); }
   .journal-header:has(~ .editor-heading) { margin-block-end: 0; min-height: 55px; }
   .journal-header:has(~ :is(.archive-detail, .archive-ranking, .photo-gallery)) { margin-block-end: 0; }
   .journal-brand { font-weight: 850; line-height: 1; }
@@ -502,6 +505,8 @@ main:has(.journal-header) { padding-block-start: 0; }
   .archive-chart h2, .archive-index h2 { font-size: 13px; font-weight: 850; }
   .archive-chart { padding-block-start: 10px; }
   .archive-chart .rating-strip { margin-block-start: 11px; }
+  .archive-preview-link { grid-template-columns: minmax(0, 32%) minmax(0, 1fr); }
+  .archive-preview .archive-thumbnail { height: auto; min-width: 0; aspect-ratio: 16 / 9; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
   .archive-preview .preview-meta { margin: 0; }
   .archive-preview .preview-meta, .archive-preview .preview-meta .archive-kicker { font-size: 10px; }
   .preview-synopsis { font-size: 12px; }
@@ -522,9 +527,9 @@ main:has(.journal-header) { padding-block-start: 0; }
   }
   .photo-gallery .archive-back:hover { text-decoration: underline; }
   .photo-gallery .gallery-context { display: block; margin: 0; font-size: 10px; color: var(--accent); }
-  .archive-ranking { padding-block-start: 26px; }
+  .archive-ranking, .season-photos { padding-block-start: 26px; }
   .episode-journal :is(.photo-gallery, .archive-ranking) h1 { font: 500 50px/0.95 var(--editorial); letter-spacing: -0.045em; margin-block: 0 13px; }
-  .episode-journal .photo-gallery h1 { margin-block: 0; }
+  .episode-journal .photo-gallery:not(.season-photos) h1 { margin-block: 0; }
   .photo-gallery .gallery-count { display: block; margin: 5px 0 0; color: var(--muted); }
   .photo-gallery .photo-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-block-start: 18px; }
   .photo-gallery .photo-tile { aspect-ratio: 1.7; }
@@ -533,6 +538,9 @@ main:has(.journal-header) { padding-block-start: 0; }
 }
 @media (max-width: 650px) {
   .journal-header:has(~ .editor-heading) { margin-block-end: 0; }
+  .archive-ranking, .season-photos { padding-block-start: 0.85rem; }
+  .episode-journal :is(.archive-ranking, .season-photos) h1 { margin-block-start: 0; }
+  .season-photos .photo-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 /* Episode period: the Archive Index calendar, centered on desktop and a sheet on phones. */

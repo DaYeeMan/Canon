@@ -118,13 +118,10 @@ export function EpisodeJournal({ store, scope, hash, signOut }: { store: Episode
     setSeasonError('');
     setNotice(null);
     try {
-      if (action.kind === 'current') {
-        const currentSeasonId = await store.setCurrentSeason(action.id);
-        setData((previous) => previous && { ...previous, currentSeasonId });
-        setNotice({ message: currentSeasonId ? 'Current season saved.' : 'Current season cleared.' });
-      } else if (action.kind === 'delete') {
+      if (action.kind === 'delete') {
         if (!await store.deleteSeason(action.id)) throw new Error('Season not found');
-        setData((previous) => previous && { ...previous, seasons: previous.seasons.filter(({ id }) => id !== action.id) });
+        setData((previous) => previous && { ...previous, seasons: previous.seasons.filter(({ id }) => id !== action.id),
+          currentSeasonId: previous.currentSeasonId === action.id ? null : previous.currentSeasonId });
         setNotice({ message: 'Season deleted.' });
       } else {
         const season = action.kind === 'create' ? await store.createSeason(action.name) : await store.renameSeason(action.id, action.name);
@@ -135,7 +132,7 @@ export function EpisodeJournal({ store, scope, hash, signOut }: { store: Episode
       }
       return true;
     } catch (problem) {
-      setSeasonError(problem instanceof SeasonInUse ? 'This season is current or still contains episodes. Reload before trying again.' :
+      setSeasonError(problem instanceof SeasonInUse ? 'This season still contains episodes or could not be released. Reload before trying again.' :
         'Could not save the season change. Reload or try again.');
       return false;
     } finally { seasonLocked.current = false; setSeasonPending(false); }

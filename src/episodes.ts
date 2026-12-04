@@ -113,12 +113,21 @@ export function createEpisodeStore(client: SupabaseClient, identity: string): Ep
       return data;
     },
     async deleteSeason(id) {
-      // Both episodes (including Trash) and the current setting are protected by
-      // restrictive FKs, even if a concurrent write happens after the UI check.
-      const { data, error } = await seasons().delete().eq('owner_id', identity).eq('id', id).select('id');
+      const remove = () => seasons().delete().eq('owner_id', identity).eq('id', id).select('id');
+      let { data, error } = await remove();
+      // Imported journals and older clients can still have a default season.
+      // Release only this exact pointer and only if its FK prevented the delete.
+      if ((error?.code === '23001' || error?.code === '23503') &&
+        error.message.includes('"canon_journal_settings_current_season_id_owner_id_fkey"')) {
+        const { error: releaseError } = await settings().update({ current_season_id: null })
+          .eq('owner_id', identity).eq('current_season_id', id);
+        if (releaseError) throw releaseError;
+        ({ data, error } = await remove());
+      }
+      // A concurrent episode (including Trash) still blocks the retry.
       if (error?.code === '23001' || error?.code === '23503') throw new SeasonInUse();
       if (error) throw error;
-      return data.length === 1;
+      return data?.length === 1;
     },
     async save(fields, base) {
       if (base.version !== null) return update(base, fields, false);

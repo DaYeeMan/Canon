@@ -7,7 +7,7 @@ import { periodLabel } from './periods';
 import { ArchiveScrollStrip } from './ArchiveScrollStrip';
 import { BackToArchive } from './BackToArchive';
 
-export type SeasonAction = { kind: 'current'; id: string | null } | { kind: 'create'; name: string } |
+export type SeasonAction = { kind: 'create'; name: string } |
   { kind: 'rename'; id: string; name: string } | { kind: 'delete'; id: string };
 
 export function SeasonBrowser({ data, rows, season, browse, manageHref, trashHref, backupHref }: {
@@ -43,14 +43,9 @@ export function SeasonsSettings({ data, initialSeason, manage, pending, error, b
 }) {
   const [selected, setSelected] = useState(initialSeason?.id ?? '');
   const season = data.seasons.find(({ id }) => id === selected);
-  const current = data.seasons.find(({ id }) => id === data.currentSeasonId);
-  const isCurrent = !!season && season.id === current?.id;
   return <section className="season-settings">
     <BackToArchive href={backHref} />
     <h1>Manage seasons</h1>
-    <p>Current season: {current?.name ?? 'None'}</p>
-    {current && <button className="text-button" disabled={pending}
-      onClick={() => void manage({ kind: 'current', id: null })}>Clear current season</button>}
     {error && <p role="alert">{error}</p>}
     <section className="season-tools" aria-labelledby="season-create-heading">
       <h2 id="season-create-heading">Create a season</h2>
@@ -64,12 +59,8 @@ export function SeasonsSettings({ data, initialSeason, manage, pending, error, b
           {data.seasons.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
         </select>
       </label>}
-      {season && <>
-        {!isCurrent && <button className="text-button" disabled={pending}
-          onClick={() => void manage({ kind: 'current', id: season.id })}>Make current season</button>}
-        <SeasonManagement key={season.id} season={season} isCurrent={isCurrent} pending={pending} manage={manage}
-          nonempty={data.episodes.some((row) => row.season_id === season.id)} />
-      </>}
+      {season && <SeasonManagement key={season.id} season={season} pending={pending} manage={manage}
+        nonempty={data.episodes.some((row) => row.season_id === season.id)} />}
     </section>
   </section>;
 }
@@ -90,20 +81,19 @@ function SeasonForm({ label, button, initial, submit, pending }: {
   </form>;
 }
 
-function SeasonManagement({ season, isCurrent, pending, manage, nonempty }: {
-  season: Season; isCurrent: boolean; pending: boolean; manage: (action: SeasonAction) => Promise<boolean>; nonempty: boolean;
+function SeasonManagement({ season, pending, manage, nonempty }: {
+  season: Season; pending: boolean; manage: (action: SeasonAction) => Promise<boolean>; nonempty: boolean;
 }) {
   const [confirm, setConfirm] = useState(false);
   return <>
     <SeasonForm key={season.name} label="Season name" button="Rename season" initial={season.name} pending={pending}
       submit={(name) => manage({ kind: 'rename', id: season.id, name })} />
-    {nonempty ? <p>Move or permanently remove its episodes (including Trash) before deleting this season.</p> : isCurrent ?
-      <p>Choose a different current season, or clear it above, before deleting this season.</p> :
+    {nonempty ? <p>Move or permanently remove its episodes (including Trash) before deleting this season.</p> :
       confirm ? <div className="delete-confirm" role="group" aria-label="Confirm season deletion">
         <p>Permanently delete the empty season “{season.name}”?</p>
         <div className="episode-actions"><button onClick={() => setConfirm(false)}>Cancel</button>
           <button disabled={pending} onClick={() => { setConfirm(false); void manage({ kind: 'delete', id: season.id }); }}>Confirm season deletion</button></div>
-      </div> : <button className="text-button" disabled={pending} onClick={() => setConfirm(true)}>Delete empty season</button>}
+      </div> : <button className="text-button season-delete" disabled={pending} onClick={() => setConfirm(true)}>Delete empty season</button>}
   </>;
 }
 

@@ -480,7 +480,7 @@ const archiveRow: Episode = { ...original, id: uuid(1), season_id: 's', title: '
   synopsis: 'A paper map.', storyline: 'First paragraph.\n\nSecond paragraph.' };
 const date = (period_start: string) => ({ period_kind: 'day' as const, period_start, period_end: period_start });
 
-it('persists only explicit current-season choices across mounts, including after backfilling and moving a rated episode', async () => {
+it('keeps the existing landing season while browsing, backfilling, and moving a rated episode', async () => {
   const app = setup('#/', [archiveRow], archiveSeasons, 't');
   await title('Making Maps');
   fireEvent.click(button('Small Hours'));
@@ -488,8 +488,7 @@ it('persists only explicit current-season choices across mounts, including after
   expect(app.store.setCurrentSeason).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('link', { name: 'Manage seasons' }));
   await title('Manage seasons');
-  fireEvent.click(button('Make current season'));
-  await screen.findByText('Current season saved.');
+  expect(screen.queryByRole('button', { name: /current season/i })).toBeNull();
   fireEvent.click(screen.getByRole('link', { name: 'Back to archive' }));
   await title('Small Hours');
   const link = `#/episode/${archiveRow.id}`;
@@ -511,11 +510,11 @@ it('persists only explicit current-season choices across mounts, including after
   await title('Small Hours');
   fireEvent.click(button('Making Maps'));
   expect(screen.getByRole('link', { name: archiveRow.title }).getAttribute('href')).toBe(link);
-  expect(app.store.setCurrentSeason).toHaveBeenCalledExactlyOnceWith('s');
+  expect(app.store.setCurrentSeason).not.toHaveBeenCalled();
   app.view.unmount();
   localStorage.clear();
   app.mount();
-  await title('Small Hours');
+  await title('Making Maps');
   await app.go(link);
   await title(archiveRow.title);
   expect(screen.getByText('A paper map.')).toBeTruthy();
@@ -730,9 +729,22 @@ it('browses named seasons in a button strip without exposing settings controls o
   expect(manage.getAttribute('href')).toBe('#/seasons');
   fireEvent.click(manage);
   await title('Manage seasons');
-  fireEvent.click(button('Clear current season'));
-  await screen.findByText('Current season cleared.');
-  expect(app.store.setCurrentSeason).toHaveBeenCalledExactlyOnceWith(null);
+  expect(screen.queryByText(/current season/i)).toBeNull();
+  expect(app.store.setCurrentSeason).not.toHaveBeenCalled();
+});
+
+it('can delete an empty previously pinned season directly below its rename form', async () => {
+  const app = setup('#/seasons', [], archiveSeasons, 't');
+  await title('Manage seasons');
+  change('Season to manage', 't');
+  const rename = button('Rename season');
+  const remove = button('Delete empty season');
+  expect(rename.compareDocumentPosition(remove) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  fireEvent.click(remove);
+  fireEvent.click(button('Confirm season deletion'));
+  await screen.findByText('Season deleted.');
+  expect(app.store.deleteSeason).toHaveBeenCalledExactlyOnceWith('t');
+  expect(app.store.setCurrentSeason).not.toHaveBeenCalled();
 });
 
 it('omits the visible chart legend while retaining spoken scores and selectable unrated slots', async () => {
@@ -1222,6 +1234,17 @@ it('browses ready private photos by season and opens the existing viewer across 
   await app.go('#/episode/early/photos');
   await title('Photo gallery');
   expect(screen.getAllByRole('button', { name: /Open photo/ })).toHaveLength(2);
+});
+
+it('uses the higher-resolution private variant for visible mobile Photos tiles', async () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+  try {
+    const download = vi.fn<PhotoStore['download']>(async () => { throw Error('Denied'); });
+    const photo: Photo = { id: 'cover', position: 1, state: 'ready', is_cover: true, thumbnail_path: 'small.webp', display_path: 'large.webp' };
+    setup('#/photos', [{ ...archiveRow, photos: [photo] }], archiveSeasons, 's', { download, upload: vi.fn(), remove: vi.fn(), change: vi.fn() });
+    await title('Photos');
+    await waitFor(() => expect(download.mock.calls.map(([path]) => path)).toContain('large.webp'));
+  } finally { vi.unstubAllGlobals(); }
 });
 
 it('defaults to the first valid season, offers no empty Unassigned, and handles no seasons', async () => {
