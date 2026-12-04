@@ -29,12 +29,12 @@ function setup(path = '/', signedIn: boolean | null = false, options: {
   allowed?: (account: string, signal: AbortSignal) => Promise<boolean>; empty?: boolean;
 } = {}) {
   window.history.replaceState(null, '', path);
-  let listener: (value: string | null) => void;
+  let listener: (value: string | { pendingMfa: string } | null) => void;
   const backup = vi.fn().mockRejectedValue(new Error('upstream private detail'));
   const load = vi.fn(async () => ({ episodes: options.empty ? [] : [row], seasons: [], currentSeasonId: null }));
   const canBackup = vi.fn((account: string, signal: AbortSignal) => options.allowed?.(account, signal) ?? Promise.resolve(account === identity(true)));
   const auth = {
-    subscribe: vi.fn<CanonAuth['subscribe']>((notify) => {
+    subscribe: vi.fn((notify: typeof listener) => {
       listener = notify;
       if (signedIn !== null) notify(identity(signedIn));
       return () => {};
@@ -47,11 +47,14 @@ function setup(path = '/', signedIn: boolean | null = false, options: {
     signOut: vi.fn<CanonAuth['signOut']>(async () => listener(null)),
     requestReset: vi.fn<CanonAuth['requestReset']>().mockResolvedValue(undefined),
     verifyRecovery: vi.fn<CanonAuth['verifyRecovery']>(),
+    mfaFactor: vi.fn<(identity: string) => Promise<string | null>>(),
+    enrollMfa: vi.fn<(identity: string) => Promise<{ id: string; qr: string; secret: string }>>(),
+    verifyMfa: vi.fn<(identity: string, factor: string, code: string) => Promise<void>>(),
   };
   const location = createLocationStore();
   const view = (client: CanonAuth) => <StrictMode><App auth={client} location={location} /></StrictMode>;
   const { rerender } = render(view(auth));
-  return { auth, backup, load, canBackup, changeAuth: (client: CanonAuth) => rerender(view(client)), session: (value: boolean | string) =>
+  return { auth, backup, load, canBackup, mfaPending: () => act(() => listener({ pendingMfa: identity(true)! })), changeAuth: (client: CanonAuth) => rerender(view(client)), session: (value: boolean | string) =>
     act(() => listener(typeof value === 'string' ? value : identity(value))) };
 }
 
@@ -59,6 +62,53 @@ beforeEach(() => window.history.replaceState(null, '', '/'));
 afterEach(cleanup);
 
 describe('journal session gate', () => {
+  it('offers a public, Canon-specific privacy notice without loading the journal', () => {
+    const { load } = setup();
+    fireEvent.click(screen.getByRole('link', { name: 'Privacy' }));
+    return screen.findByRole('heading', { name: 'Privacy' }).then(() => {
+      expect(screen.getByRole('link', { name: 'dymteam23@gmail.com' }).getAttribute('href')).toBe('mailto:dymteam23@gmail.com');
+      expect(screen.getByText(/not end-to-end encrypted/i)).toBeTruthy();
+      expect(screen.getByText(/not encrypted/i)).toBeTruthy();
+      expect(load).not.toHaveBeenCalled();
+    });
+  });
+
+  it('does not read a private deep link until MFA succeeds and does not re-prompt on navigation', async () => {
+    const { auth, load, mfaPending, session } = setup('/#/edit/blue-hour');
+    auth.mfaFactor.mockResolvedValue('synthetic-factor');
+    auth.verifyMfa.mockRejectedValueOnce(new Error('provider detail')).mockImplementationOnce(async () => { session(true); });
+    mfaPending();
+    const verify = await screen.findByRole('button', { name: 'Verify code' });
+    expect(load).not.toHaveBeenCalled();
+    enter('Authenticator code', '123456');
+    fireEvent.click(verify);
+    await screen.findByRole('alert');
+    expect(screen.getByRole('alert').textContent).not.toContain('provider detail');
+    expect(load).not.toHaveBeenCalled();
+    enter('Authenticator code', '234567');
+    fireEvent.click(verify);
+    expect(await screen.findByDisplayValue(row.title)).toBeTruthy();
+    expect(auth.verifyMfa.mock.calls).toEqual([['test-owner', 'synthetic-factor', '123456'], ['test-owner', 'synthetic-factor', '234567']]);
+    expect(window.location.hash).toBe('#/edit/blue-hour');
+    expect(screen.queryByLabelText('Authenticator code')).toBeNull();
+  });
+
+  it('keeps setup material out of the journal and removes it after enrollment verification', async () => {
+    const { auth, load, mfaPending, session } = setup();
+    auth.mfaFactor.mockResolvedValue(null);
+    auth.enrollMfa.mockResolvedValue({ id: 'new-factor', qr: 'data:image/svg+xml,%3Csvg%2F%3E', secret: 'FAKESETUPKEY' });
+    auth.verifyMfa.mockImplementation(async () => { session(true); });
+    mfaPending();
+    fireEvent.click(await screen.findByRole('button', { name: 'Set up authenticator' }));
+    expect(await screen.findByRole('img', { name: 'Canon authenticator setup QR code' })).toBeTruthy();
+    expect(load).not.toHaveBeenCalled();
+    enter('Authenticator code', '012345');
+    fireEvent.click(button('Verify code'));
+    expect(await screen.findByRole('heading', { name: 'Unassigned' })).toBeTruthy();
+    expect(auth.verifyMfa).toHaveBeenCalledWith('test-owner', 'new-factor', '012345');
+    expect(screen.queryByText('FAKESETUPKEY')).toBeNull();
+  });
+
   it('fails closed without auth configuration and scrubs callback material', () => {
     window.history.replaceState(null, '', resetLink);
     render(<App auth={null} location={createLocationStore()} />);
@@ -291,6 +341,25 @@ describe('password recovery UI', () => {
     expect(screen.getByRole('link', { name: 'Request a new reset link' }).getAttribute('href')).toBe('/#/forgot-password');
     expect(screen.queryByLabelText('New password')).toBeNull();
     hideJournal();
+  });
+
+  it('requires the authenticator before exposing the new password form when recovery needs MFA', async () => {
+    const { auth, load } = setup(resetLink);
+    const verifyAuthenticator = vi.fn().mockResolvedValueOnce('rejected').mockResolvedValueOnce('verified');
+    const updatePassword = vi.fn().mockResolvedValue('updated');
+    auth.verifyRecovery.mockResolvedValue({ verifyAuthenticator, updatePassword, dispose: vi.fn() });
+    fireEvent.click(button('Continue password reset'));
+    const verify = await screen.findByRole('button', { name: 'Verify code' });
+    expect(screen.queryByLabelText('New password')).toBeNull();
+    enter('Authenticator code', '123456');
+    fireEvent.click(verify);
+    expect((await screen.findByRole('alert')).textContent).toMatch(/could not verify/i);
+    expect(updatePassword).not.toHaveBeenCalled();
+    enter('Authenticator code', '234567');
+    fireEvent.click(verify);
+    await screen.findByLabelText('New password', { exact: true });
+    expect(verifyAuthenticator.mock.calls).toEqual([['123456'], ['234567']]);
+    expect(load).not.toHaveBeenCalled();
   });
 
   it('closes the form if the verified session expires before update', async () => {

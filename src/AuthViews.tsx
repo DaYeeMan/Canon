@@ -54,7 +54,7 @@ export function PasswordRequest({ auth, back }: { auth: CanonAuth; back?: () => 
 }
 
 export function Recovery({ auth, token }: { auth: CanonAuth; token: string | null }) {
-  const [phase, setPhase] = useState<'ready' | 'verifying' | 'verified' | 'invalid' | 'done'>(token ? 'ready' : 'invalid');
+  const [phase, setPhase] = useState<'ready' | 'verifying' | 'authenticator' | 'verified' | 'invalid' | 'done'>(token ? 'ready' : 'invalid');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const pendingToken = useRef(token);
@@ -74,7 +74,27 @@ export function Recovery({ auth, token }: { auth: CanonAuth; token: string | nul
     try { result = await auth.verifyRecovery(proof); } catch { /* Fail closed. */ }
     if (!active.current) { result?.dispose(); return; }
     grant.current = result;
-    setPhase(result ? 'verified' : 'invalid');
+    setPhase(result?.verifyAuthenticator ? 'authenticator' : result ? 'verified' : 'invalid');
+  }
+
+  async function verifyAuthenticator(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const challenge = grant.current?.verifyAuthenticator;
+    if (!challenge || busy) return;
+    const code = String(new FormData(event.currentTarget).get('code') ?? '').trim();
+    event.currentTarget.reset();
+    setError('');
+    setBusy(true);
+    let result;
+    try { result = await challenge(code); } catch { result = 'rejected'; }
+    if (!active.current) return;
+    setBusy(false);
+    if (result === 'rejected') { setError('Could not verify that code. Try the current code from your authenticator.'); return; }
+    if (result === 'expired') {
+      grant.current?.dispose();
+      grant.current = null;
+    }
+    setPhase(result === 'verified' ? 'verified' : 'invalid');
   }
 
   async function update(event: FormEvent<HTMLFormElement>) {
@@ -100,6 +120,12 @@ export function Recovery({ auth, token }: { auth: CanonAuth; token: string | nul
     {phase === 'ready' && <button onClick={verify}>Continue password reset</button>}
     {phase === 'verifying' && <p role="status">Checking reset link…</p>}
     {phase === 'invalid' && <><p role="alert">{invalidLink}</p><a href={`/${requestRoute}`}>Request a new reset link</a></>}
+    {phase === 'authenticator' && <form onSubmit={verifyAuthenticator}>
+      <p>Enter the six-digit code from your authenticator to continue resetting your password.</p>
+      <label>Authenticator code<input name="code" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required /></label>
+      {error && <p role="alert">{error}</p>}
+      <button disabled={busy}>{busy ? 'Verifying…' : 'Verify code'}</button>
+    </form>}
     {phase === 'verified' && <form onSubmit={update}>
       <label>New password<input name="password" type="password" autoComplete="new-password" required /></label>
       <label>Confirm new password<input name="confirm" type="password" autoComplete="new-password" required /></label>

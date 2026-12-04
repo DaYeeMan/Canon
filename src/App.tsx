@@ -1,11 +1,14 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import type { CanonAuth } from './auth';
+import type { CanonAuth, CanonIdentity } from './auth';
 import { requestRoute, resetRoute, type createLocationStore } from './location';
 import { PasswordRequest, Recovery, SignIn } from './AuthViews';
 import { EpisodeJournal } from './EpisodeJournal';
+import { MfaView } from './MfaView';
+import { PrivacyNotice } from './PrivacyNotice';
 
 const season = 'Small Hours';
 const seasonLink = '#/';
+const privacyLink = '#/privacy';
 const episodeRoot = '#/episode/';
 const episodes = [
   { id: 'long-way-home', title: 'The Long Way Home', synopsis: 'A late train and a walk across town.' },
@@ -16,7 +19,8 @@ const episodes = [
 export default function App({ auth, location, demo = false }: { auth: CanonAuth | null; demo?: boolean; location: ReturnType<typeof createLocationStore> }) {
   const route = useSyncExternalStore(location.subscribe, location.getSnapshot);
   let view;
-  if (!auth && demo && route.hash !== resetRoute && route.hash !== requestRoute) view = <><p className="label">Synthetic demo</p><DemoJournal hash={route.hash} /></>;
+  if (route.hash === privacyLink) view = <PrivacyNotice />;
+  else if (!auth && demo && route.hash !== resetRoute && route.hash !== requestRoute) view = <><p className="label">Synthetic demo</p><DemoJournal hash={route.hash} /></>;
   else if (!auth) view = <section className="auth"><h1>Sign-in unavailable</h1><p>Canon authentication is not configured.</p></section>;
   else if (route.hash === resetRoute) view = <Recovery key={route.revision} auth={auth} token={route.recoveryToken} />;
   else if (route.hash === requestRoute) view = <PasswordRequest auth={auth} />;
@@ -24,11 +28,12 @@ export default function App({ auth, location, demo = false }: { auth: CanonAuth 
   return <>
     <header className="page-header"><div className="wrap header-content"><span className="brand">Canon</span></div></header>
     <main className="wrap">{view}</main>
+    {route.hash !== privacyLink && <footer className="wrap"><div className="site-footer"><a href={privacyLink}>Privacy</a></div></footer>}
   </>;
 }
 
 function JournalGate({ auth, hash }: { auth: CanonAuth; hash: string }) {
-  const [identity, setIdentity] = useState<string | null | undefined>(undefined);
+  const [identity, setIdentity] = useState<CanonIdentity | undefined>(undefined);
   const [request, setRequest] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -47,6 +52,7 @@ function JournalGate({ auth, hash }: { auth: CanonAuth; hash: string }) {
   if (!identity) return request ? <PasswordRequest auth={auth} back={() => setRequest(false)} />
     : <SignIn auth={auth} forgot={() => setRequest(true)} />;
   if (failed) return <section className="auth"><h1>Sign-out incomplete</h1><p role="alert">Could not sign out. Try again.</p><button onClick={signOut}>Retry sign out</button></section>;
+  if (typeof identity !== 'string') return <MfaView key={identity.pendingMfa} auth={auth} identity={identity.pendingMfa} signOut={signOut} />;
   return <SignedInJournal key={identity} auth={auth} identity={identity} hash={hash} signOut={signOut} />;
 }
 

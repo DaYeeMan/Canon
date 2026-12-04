@@ -59,6 +59,7 @@ function setup(hash = '#/', initial: Episode[] = [], initialSeasons: Season[] = 
     purge: vi.fn(async (base) => { rows = rows.filter((row) => row.id !== base.id); return true; }),
   };
   const auth: CanonAuth = {
+    mfaFactor: vi.fn(), enrollMfa: vi.fn(), verifyMfa: vi.fn(),
     subscribe(listener) { notify = listener; listener('owner'); return () => {}; },
     journal: (id) => id === 'owner' ? store : { ...store, load: async () => ({ episodes: [], seasons: [], currentSeasonId: null }) },
     signIn: vi.fn(), signOut: vi.fn(), requestReset: vi.fn(), verifyRecovery: vi.fn(),

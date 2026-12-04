@@ -60,6 +60,12 @@ button:focus-visible, input:focus-visible { outline: 2px solid #9c3a2c; outline-
 .text-button { color: #174e50; background: transparent; padding-inline: 0; text-decoration: underline; text-underline-offset: 0.2em; }
 .auth a { justify-self: start; display: inline-flex; min-height: 2.75rem; align-items: center; }
 .auth [role="alert"] { color: #8d3025; }
+.auth-qr { display: block; max-width: 100%; height: auto; background: white; }
+.auth-setup-key { overflow-wrap: anywhere; }
+.privacy-notice { max-width: 36rem; line-height: 1.65; }
+.privacy-notice p a { display: inline; overflow-wrap: anywhere; }
+.site-footer { border-block-start: 1px solid var(--rule); }
+.site-footer a { display: inline-flex; align-items: center; min-height: 44px; color: var(--muted); font-size: 0.8125rem; }
 .episode-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; }
 .episode-journal { overflow-wrap: anywhere; }
 .episode-journal [role="alert"] { color: #8d3025; }
