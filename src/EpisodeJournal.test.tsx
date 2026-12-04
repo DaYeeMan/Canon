@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import App from './App';
 import type { CanonAuth } from './auth';
@@ -82,6 +82,60 @@ beforeEach(() => {
   });
 });
 afterEach(cleanup);
+
+it('uses the selected private cover in the episode header and shows its live season number above the title', async () => {
+  const makePhoto = (id: string, position: number, is_cover: boolean): Photo => ({
+    id, position, is_cover, state: 'ready', thumbnail_path: `${id}/thumb`, display_path: `${id}/display`,
+  });
+  const download = vi.fn(async (path: string) => new Blob([path]));
+  const photos: PhotoStore = { download, upload: vi.fn(), remove: vi.fn(), change: vi.fn() };
+  const row = { ...original, season_id: 's', synopsis: 'A synthetic synopsis.', photos: [makePhoto('first-photo', 1, false), makePhoto('cover', 2, true)] };
+  const createURL = Object.getOwnPropertyDescriptor(URL, 'createObjectURL');
+  const revokeURL = Object.getOwnPropertyDescriptor(URL, 'revokeObjectURL');
+  Object.defineProperties(URL, { createObjectURL: { configurable: true, value: () => 'blob:cover' },
+    revokeObjectURL: { configurable: true, value: vi.fn() } });
+  try {
+    const app = setup('#/episode/first', [row,
+      { ...original, id: 'gone', season_id: 's', period_kind: 'day', period_start: '2025-01-01', period_end: '2025-01-01', trashed_at: '2026-01-01' },
+      { ...original, id: 'dated', title: 'An earlier episode', season_id: 's', period_kind: 'day', period_start: '2026-01-01', period_end: '2026-01-01' },
+      { ...original, id: 'elsewhere' },
+    ], undefined, null, photos);
+    const heading = await screen.findByRole('heading', { name: 'Original', level: 1 });
+    expect(heading.previousElementSibling?.textContent).toBe('Episode 02');
+    const cover = app.view.container.querySelector('.detail-cover');
+    await waitFor(() => expect(cover?.querySelector('img')?.getAttribute('src')).toBe('blob:cover'));
+    expect(download.mock.calls.map(([path]) => path).sort()).toEqual(['cover/thumb', 'cover/thumb', 'first-photo/thumb']);
+    expect(within(screen.getByRole('complementary', { name: 'Episode metadata' })).getByText('Small Hours')).toBeTruthy();
+    await app.go('#/episode/dated');
+    expect((await screen.findByRole('heading', { name: 'An earlier episode' })).previousElementSibling?.textContent).toBe('Episode 01');
+    expect(app.view.container.querySelector('.detail-cover')).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Photos' })).toBeNull();
+  } finally {
+    cleanup();
+    if (createURL) Object.defineProperty(URL, 'createObjectURL', createURL); else Reflect.deleteProperty(URL, 'createObjectURL');
+    if (revokeURL) Object.defineProperty(URL, 'revokeObjectURL', revokeURL); else Reflect.deleteProperty(URL, 'revokeObjectURL');
+  }
+});
+
+it('dismisses journal success notifications automatically, with a fresh duration for each notice', async () => {
+  setup('#/seasons', [], []);
+  await screen.findByRole('heading', { name: 'Manage seasons' });
+  vi.useFakeTimers();
+  try {
+    change('New season name', 'Synthetic season');
+    await act(async () => { fireEvent.click(button('Create season')); });
+    expect(screen.getByRole('status').textContent).toBe('Season created.');
+    await act(async () => vi.advanceTimersByTimeAsync(3000));
+    change('Season to manage', 'added');
+    change('Season name', 'New name');
+    await act(async () => { fireEvent.click(button('Rename season')); });
+    expect(screen.getByRole('status').textContent).toBe('Season renamed.');
+    await act(async () => vi.advanceTimersByTimeAsync(3999));
+    expect(screen.getByRole('status').textContent).toBe('Season renamed.');
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(screen.queryByText('Season renamed.')).toBeNull();
+  } finally { vi.useRealTimers(); }
+});
 
 it('saves title-only, reopens in a new mount, then trashes, restores and explicitly purges', async () => {
   const app = setup('#/new');

@@ -63,6 +63,19 @@ button:focus-visible, input:focus-visible { outline: 2px solid #9c3a2c; outline-
 .episode-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; }
 .episode-journal { overflow-wrap: anywhere; }
 .episode-journal [role="alert"] { color: #8d3025; }
+.journal-notice-region { display: flex; justify-content: flex-end; }
+.journal-notice {
+  display: flex; align-items: center; gap: 0.6rem; max-width: 100%; padding: 0.55rem 0.75rem;
+  margin: 0 0 0.75rem; border: 1px solid #aab9a5; border-radius: 0.4rem;
+  background: #edf3e9; color: #263e30; font-size: 0.875rem; font-weight: 750;
+}
+.journal-notice[data-warning] { color: #693815; background: #fbefdb; border-color: #d8b184; }
+.journal-notice svg {
+  flex: none; width: 1.3rem; height: 1.3rem; padding: 0.18rem; border-radius: 50%;
+  background: var(--action); color: var(--on); fill: none; stroke: currentColor; stroke-width: 2.4;
+  stroke-linecap: round; stroke-linejoin: round;
+}
+.journal-notice[data-warning] svg { background: #794719; }
 .editor-heading {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
   border-block-end: 1px solid var(--rule); padding-block: 1px; min-height: 38px;
@@ -283,16 +296,24 @@ main:has(.journal-header) { padding-block-start: 0; }
 .detail-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin-block: 0.25rem 1rem; }
 .detail-toolbar a { gap: 0.35rem; color: var(--accent); }
 .detail-toolbar .detail-edit { color: var(--ink); border: 1px solid var(--rule); border-radius: 3px; padding-inline: 0.7rem; }
-.detail-reading { max-width: 716px; margin-inline: auto; display: grid; grid-template-columns: 135px minmax(0, 1fr); column-gap: 22px; }
-.detail-intro { grid-area: 1 / 2; }
-.detail-facts { grid-area: 1 / 1 / span 2; }
-.detail-intro, .detail-facts { border-block-start: 1px solid var(--ink); padding-block-start: 12px; }
+.detail-reading { max-width: 900px; margin-inline: auto; }
+.detail-hero {
+  display: grid; grid-template-columns: minmax(0, 1fr) clamp(9rem, 23%, 12rem); align-items: start;
+  gap: clamp(0.75rem, 2.5vw, 1.5rem); border-block-start: 1px solid var(--ink); padding-block-start: 14px;
+}
+.detail-hero[data-has-cover] { grid-template-columns: clamp(6rem, 17%, 9rem) minmax(0, 1fr) clamp(9rem, 23%, 12rem); }
+.detail-cover .archive-thumbnail { aspect-ratio: 4 / 5; border-radius: 0.3rem; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+.detail-cover .archive-thumbnail svg { width: 1.6rem; height: 1.6rem; fill: none; stroke: currentColor; }
+.detail-intro { min-width: 0; }
+.detail-number { color: var(--accent); margin: 0; }
+.detail-facts { min-width: 0; border-inline-start: 1px solid var(--rule); padding-inline-start: 0.9rem; }
 .detail-reading h1 { font-size: 3.5rem; margin-block: 8px; }
 .detail-synopsis { color: var(--muted); font: 500 1.25rem/1.2 var(--editorial); margin: 0 0 6px; }
-.detail-meta { display: grid; gap: 8px; margin: 8px 0 0; color: var(--muted); font-size: 0.75rem; }
-.detail-meta dt { font-weight: 750; }
-.detail-meta dd { margin-inline-start: 0; }
-.detail-story { grid-column: 2; margin-block-start: 13px; padding-block-start: 10px; border-block-start: 1px solid var(--rule); }
+.detail-meta { display: grid; gap: 9px; margin: 8px 0 0; color: var(--ink); font-size: 0.9375rem; }
+.detail-meta dt { color: var(--muted); font-size: 0.75rem; font-weight: 750; }
+.detail-meta dd { margin-inline-start: 0; font-weight: 700; }
+.detail-meta .episode-rating { font-size: inherit; }
+.detail-story { margin-block-start: 17px; padding-block-start: 12px; border-block-start: 1px solid var(--rule); }
 .detail-story h2, .detail-facts h2 { margin: 0 0 4px; }
 .detail-storyline { max-width: 60ch; white-space: pre-wrap; font: 450 1.125rem/1.48 var(--editorial); }
 @media (max-width: 650px) {
@@ -303,7 +324,6 @@ main:has(.journal-header) { padding-block-start: 0; }
   .journal-nav { gap: 0 8px; }
   .journal-nav a, .journal-signout { font-size: 0.6875rem; }
   .journal-new-label { display: none; }
-  .detail-reading h1 { font-size: 2.375rem; }
   .rating-slots { grid-auto-columns: 49px; gap: 5px; }
   .archive-preview-link { grid-template-columns: minmax(0, 110px) minmax(0, 1fr); gap: 9px; padding: 6px; }
   .archive-preview .archive-thumbnail { height: 86px; }
@@ -316,19 +336,20 @@ main:has(.journal-header) { padding-block-start: 0; }
   .row-synopsis { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .row-meta { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .detail-toolbar { margin-block: 0 0.65rem; }
-  .detail-reading { display: block; }
-  .detail-intro { padding-block-start: 8px; }
+  .detail-hero, .detail-hero[data-has-cover] { gap: 0.75rem; padding-block-start: 10px; }
+  .detail-hero { grid-template-columns: minmax(0, 1fr); }
+  .detail-hero[data-has-cover] { grid-template-columns: clamp(4.25rem, 23vw, 6rem) minmax(0, 1fr); }
+  .detail-reading h1 { font-size: clamp(1.875rem, 9vw, 2.375rem); margin-block: 6px; }
   .detail-synopsis { font-size: 1.125rem; }
-  .detail-facts { border: 0; padding: 5px 0 0; }
-  .detail-facts h2 { display: none; }
-  .detail-meta { display: flex; flex-wrap: wrap; column-gap: 0.75rem; margin: 0; }
+  .detail-facts { grid-column: 1 / -1; border: 0; border-block-start: 1px solid var(--rule); padding: 0.65rem 0 0; }
+  .detail-meta { display: flex; flex-wrap: wrap; column-gap: 1.1rem; margin: 0.35rem 0 0; }
   .detail-story { margin-block-start: 10px; }
 }
 
 /* Private photo browsing and editor controls */
 .archive-thumbnail { overflow: hidden; }
 .archive-thumbnail img, .photo-tile img { display: block; width: 100%; height: 100%; object-fit: cover; }
-.detail-photos { grid-column: 2; border-block-start: 1px solid var(--rule); margin-block-start: 16px; padding-block-start: 12px; }
+.detail-photos { border-block-start: 1px solid var(--rule); margin-block-start: 16px; padding-block-start: 12px; }
 .photo-heading { display: flex; gap: 12px; align-items: baseline; justify-content: space-between; }
 .photo-heading h2 { margin: 0; }
 .photo-strip, .photo-grid { list-style: none; margin: 12px 0; padding: 0; }

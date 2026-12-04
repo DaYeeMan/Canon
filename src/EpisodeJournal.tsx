@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { PhotoDeletionBlocked, SeasonInUse, type Episode, type EpisodeStore, type JournalData } from './episodes';
-import { episodeHref, episodeRoot, seasonChoices } from './archive';
+import { episodeHref, episodeRoot, orderEpisodes, seasonChoices } from './archive';
 import { EpisodeDetail, SeasonBrowser, SeasonsSettings, TopRated, type SeasonAction } from './SeasonBrowser';
 import { EpisodeEditor } from './EpisodeEditor';
 import { EpisodePhotos, PhotoStoreContext, SeasonPhotos } from './EpisodePhotos';
@@ -8,6 +8,7 @@ import { BackupView } from './BackupView';
 import { BackToArchive } from './BackToArchive';
 import { periodLabel } from './periods';
 import { episodeWasPurged, reconcilePurgedDrafts } from './episodeDrafts';
+import { JournalNotice, type Notice } from './JournalNotice';
 
 const home = '#/';
 const seasonsRoute = '#/seasons';
@@ -20,7 +21,7 @@ const photosRoute = '#/photos';
 export function EpisodeJournal({ store, scope, hash, signOut }: { store: EpisodeStore; scope: string; hash: string; signOut: () => Promise<void> }) {
   const [data, setData] = useState<JournalData | null>(null);
   const [failed, setFailed] = useState(false);
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState<Notice | null>(null);
   const [browsing, setBrowsing] = useState<string | null | undefined>(undefined);
   const [seasonPending, setSeasonPending] = useState(false);
   const [seasonError, setSeasonError] = useState('');
@@ -82,7 +83,7 @@ export function EpisodeJournal({ store, scope, hash, signOut }: { store: Episode
     if (locked.current) return;
     locked.current = true;
     setPending(true);
-    setNotice('');
+    setNotice(null);
     setError('');
     setConfirm(null);
     try {
@@ -97,7 +98,7 @@ export function EpisodeJournal({ store, scope, hash, signOut }: { store: Episode
         if (!restored) { await staleTrash(); return; }
         apply(restored, row.version);
       }
-      setNotice(purge ? 'Permanently deleted.' : 'Restored.');
+      setNotice({ message: purge ? 'Permanently deleted.' : 'Restored.' });
     } catch (problem) {
       if (purge) { try { await refresh(); } catch { /* Retry reloads the revision. */ } }
       setError(problem instanceof PhotoDeletionBlocked
@@ -115,22 +116,22 @@ export function EpisodeJournal({ store, scope, hash, signOut }: { store: Episode
     seasonLocked.current = true;
     setSeasonPending(true);
     setSeasonError('');
-    setNotice('');
+    setNotice(null);
     try {
       if (action.kind === 'current') {
         const currentSeasonId = await store.setCurrentSeason(action.id);
         setData((previous) => previous && { ...previous, currentSeasonId });
-        setNotice(currentSeasonId ? 'Current season saved.' : 'Current season cleared.');
+        setNotice({ message: currentSeasonId ? 'Current season saved.' : 'Current season cleared.' });
       } else if (action.kind === 'delete') {
         if (!await store.deleteSeason(action.id)) throw new Error('Season not found');
         setData((previous) => previous && { ...previous, seasons: previous.seasons.filter(({ id }) => id !== action.id) });
-        setNotice('Season deleted.');
+        setNotice({ message: 'Season deleted.' });
       } else {
         const season = action.kind === 'create' ? await store.createSeason(action.name) : await store.renameSeason(action.id, action.name);
         if (!season) throw new Error('Season not found');
         setData((previous) => previous && { ...previous, seasons: action.kind === 'create' ? [...previous.seasons, season] :
           previous.seasons.map((entry) => entry.id === season.id ? season : entry) });
-        setNotice(action.kind === 'create' ? 'Season created.' : 'Season renamed.');
+        setNotice({ message: action.kind === 'create' ? 'Season created.' : 'Season renamed.' });
       }
       return true;
     } catch (problem) {
@@ -152,6 +153,8 @@ export function EpisodeJournal({ store, scope, hash, signOut }: { store: Episode
   const rows = data?.episodes.filter((row) => !!row.trashed_at === inTrash && !purgedIds.has(row.id) && !episodeWasPurged(scope, row.id)) ?? [];
   const season = data ? seasonChoices(data.seasons, rows, data.currentSeasonId).resolve(browsing) : undefined;
   const detail = rows.find((row) => row.id === detailId && (detailSurface === undefined || gallery));
+  const detailNumber = detail && orderEpisodes(rows.filter((row) => row.season_id === detail.season_id))
+    .findIndex((row) => row.id === detail.id) + 1;
   return <PhotoStoreContext.Provider value={store.photos}><section className="episode-journal">
     <header className="journal-header">
       <span className="journal-brand"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6c-3-2-6-2-9-1v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1Zm0 0v14" /></svg>Canon</span>
@@ -165,19 +168,19 @@ export function EpisodeJournal({ store, scope, hash, signOut }: { store: Episode
       </nav>
       <button className="journal-signout" onClick={() => void signOut()}>Sign out</button>
     </header>
-    {notice && <p role="status">{notice}</p>}
+    <JournalNotice notice={notice} onExpire={setNotice} />
     {inTrash && error && <p role="alert">{error}</p>}
     {!inBackup && !data && (failed ? <><p role="alert">Could not load the journal.</p><button onClick={retry}>Retry</button></> : <p role="status">Loading journal…</p>)}
     {inBackup && (backupAllowed && store.backup ? <BackupView backup={store.backup} /> :
       backupPending ? <p role="status">Checking backup access…</p> : <h1>Backup unavailable.</h1>)}
     {!inBackup && data && (editing ? <EpisodeEditor key={hash} id={id} scope={scope} data={data} store={store} refresh={refresh} purgedIds={purgedIds} onCurrent={apply}
-      onSaved={(row, message, navigate, expectedVersion) => {
+      onSaved={(row, message, navigate, expectedVersion, warning) => {
         if (episodeWasPurged(scope, row.id)) return;
         apply(row, expectedVersion);
-        if (message) setNotice(message);
+        if (message) setNotice({ message, warning });
         if (navigate && window.location.hash === hash) window.location.hash = id && !row.trashed_at ? episodeHref(row) : home;
       }}
-      clearNotice={() => setNotice('')} /> : inTrash ? <>
+      clearNotice={() => setNotice(null)} /> : inTrash ? <>
       <BackToArchive href={home} onClick={() => setConfirm(null)} />
       <h1>Trash</h1>
       {rows.length === 0 ? <p>Trash is empty.</p> : <ul className="episodes" aria-label="Trashed episodes">
@@ -198,7 +201,7 @@ export function EpisodeJournal({ store, scope, hash, signOut }: { store: Episode
       </ul>}
     </> : detailId !== null ?
       gallery && detail ? <EpisodePhotos key={hash} photos={detail.photos ?? []} episodeHref={episodeHref(detail)} episodeTitle={detail.title} gallery /> :
-        <EpisodeDetail key={hash} row={detail} seasons={data.seasons} editHref={edit + detailId} backHref={home} /> :
+        <EpisodeDetail key={hash} row={detail} number={detailNumber} seasons={data.seasons} editHref={edit + detailId} backHref={home} /> :
       inPhotos ? <SeasonPhotos data={data} rows={rows} /> :
       ranking ? <TopRated rows={rows} seasons={data.seasons} /> :
       managingSeasons ? <SeasonsSettings data={data} initialSeason={season} manage={manageSeason} pending={seasonPending}

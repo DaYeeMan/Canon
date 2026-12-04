@@ -230,27 +230,32 @@ export function TopRated({ rows, seasons }: { rows: Episode[]; seasons: Season[]
   </section>;
 }
 
-export function EpisodeDetail({ row, seasons, editHref, backHref }: {
-  row: Episode | undefined; seasons: Season[]; editHref: string; backHref: string;
+export function EpisodeDetail({ row, number, seasons, editHref, backHref }: {
+  row: Episode | undefined; number: number | undefined; seasons: Season[]; editHref: string; backHref: string;
 }) {
+  const hasCover = !!coverPhoto(row?.photos);
   return <section className="archive-detail">
     <div className="detail-toolbar">
       <BackToArchive href={backHref} />
       {row && <a className="detail-edit" href={editHref}>Edit episode</a>}
     </div>
     {!row ? <h1>Episode not found.</h1> : <article className="detail-reading">
-      <header className="detail-intro">
-        <h1>{row.title}</h1>
-        {row.synopsis && <p className="detail-synopsis">{row.synopsis}</p>}
+      <header className="detail-hero" data-has-cover={hasCover || undefined}>
+        {hasCover && <div className="detail-cover"><Thumbnail row={row} /></div>}
+        <div className="detail-intro">
+          {number !== undefined && <p className="detail-number archive-kicker">Episode {String(number).padStart(2, '0')}</p>}
+          <h1>{row.title}</h1>
+          {row.synopsis && <p className="detail-synopsis">{row.synopsis}</p>}
+        </div>
+        <aside className="detail-facts" aria-label="Episode metadata">
+          <h2 className="archive-kicker">Episode details</h2>
+          <dl className="detail-meta">
+            <div><dt>Season</dt><dd>{seasonName(seasons, row)}</dd></div>
+            <div><dt>Period</dt><dd>{periodLabel(row)}</dd></div>
+            <div><dt>Rating</dt><dd><Rating rating={row.rating} /></dd></div>
+          </dl>
+        </aside>
       </header>
-      <aside className="detail-facts" aria-label="Episode metadata">
-        <h2 className="archive-kicker">Episode details</h2>
-        <dl className="detail-meta">
-          <div><dt>Season</dt><dd>{seasonName(seasons, row)}</dd></div>
-          <div><dt>Period</dt><dd>{periodLabel(row)}</dd></div>
-          <div><dt>Rating</dt><dd><Rating rating={row.rating} /></dd></div>
-        </dl>
-      </aside>
       {row.storyline && <section className="detail-story" aria-labelledby="story-heading">
         <h2 className="archive-kicker" id="story-heading">Storyline</h2>
         <div className="detail-storyline">{row.storyline}</div>

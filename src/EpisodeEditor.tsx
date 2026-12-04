@@ -33,7 +33,8 @@ function Copy({ fields, data }: { fields: Fields; data: JournalData }) {
 export function EpisodeEditor({ id, scope, data, store, refresh, purgedIds, onCurrent, onSaved, clearNotice }: {
   id: string | null; scope: string; data: JournalData; store: EpisodeStore; refresh: () => Promise<void>;
   purgedIds: ReadonlySet<string>; onCurrent: (row: Episode, expectedVersion?: string | null) => void;
-  onSaved: (row: Episode, message: string | null, navigate: boolean, expectedVersion: string | null) => void; clearNotice: () => void;
+  onSaved: (row: Episode, message: string | null, navigate: boolean, expectedVersion: string | null, warning?: boolean) => void;
+  clearNotice: () => void;
 }) {
   const key = draftKey(scope, id);
   const [initial] = useState(() => readEpisodeDraft(key));
@@ -323,16 +324,16 @@ export function EpisodeEditor({ id, scope, data, store, refresh, purgedIds, onCu
       if (row && action === 'save' && store.photos && queue.length) {
         if (!canContinue()) {
           if (active.current) acceptSavedText(row, submission.episodeId);
-          onSaved(row, 'Text saved. Photo uploads were interrupted.', false, base.version);
+          onSaved(row, 'Text saved. Photo uploads were interrupted.', false, base.version, true);
           return;
         }
         onCurrent(row, base.version);
         acceptSavedText(row, submission.episodeId);
         const { row: finished, failed } = await uploadJobs(row, queue.filter((job) => !job.failed), false, canContinue);
         if (!canContinue()) {
-          onSaved(finished, 'Text saved. Photo uploads were interrupted.', false, finished.version);
+          onSaved(finished, 'Text saved. Photo uploads were interrupted.', false, finished.version, true);
         } else if (failed || queue.some((job) => job.failed)) {
-          onSaved(finished, 'Text saved. Some photos did not upload.', false, finished.version);
+          onSaved(finished, 'Text saved. Some photos did not upload.', false, finished.version, true);
         } else onSaved(finished, saveNotice, true, finished.version);
       } else if (row) {
         onSaved(row, action === 'save' ? saveNotice : 'Moved to Trash.', active.current, action === 'trash' ? current!.version : base.version);
