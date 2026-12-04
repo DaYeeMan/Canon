@@ -144,6 +144,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid #9c3a2c; outline-
 .page-header { border-color: var(--rule); }
 .label, .header-content span { color: var(--muted); }
 body:has(.journal-header) .page-header { display: none; }
+html:has(.journal-header) { scrollbar-gutter: stable; }
 main:has(.journal-header) { padding-block-start: 0; }
 .episode-journal h1 { font-family: var(--editorial); font-weight: 600; letter-spacing: -0.035em; }
 .journal-header {
@@ -157,12 +158,12 @@ main:has(.journal-header) { padding-block-start: 0; }
 }
 .journal-brand svg { color: var(--accent); }
 .journal-nav { flex: 1; display: flex; align-items: center; flex-wrap: wrap; gap: 0 1.15rem; }
-.journal-nav a, .journal-signout, .detail-toolbar a {
+.journal-nav a, .journal-signout {
   display: inline-flex; align-items: center; min-height: 44px; min-width: 44px;
   font-size: 0.78rem; font-weight: 750; color: var(--muted); text-decoration: none;
 }
 .journal-nav a:not(.journal-new)[aria-current] { color: var(--ink); box-shadow: inset 0 -2px var(--accent); }
-.journal-nav a:not(.archive-hover-underline):hover, .detail-toolbar a:not(.archive-hover-underline):hover, .journal-signout:hover { text-decoration: underline; }
+.journal-nav a:not(.archive-hover-underline):hover, .journal-signout:hover { text-decoration: underline; }
 .journal-nav .journal-new {
   justify-content: center; margin-inline-start: auto; padding-inline: 0.7rem;
   color: var(--on); background: var(--action); border-radius: 3px;
@@ -294,14 +295,25 @@ main:has(.journal-header) { padding-block-start: 0; }
 .row-copy strong { font-size: 0.8125rem; font-weight: 800; margin-inline-end: 8px; }
 .row-synopsis, .row-meta { color: var(--muted); font-size: 0.6875rem; }
 .row-chevron { justify-self: end; color: var(--muted); }
-.detail-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin-block: 0.25rem 1rem; }
-.detail-toolbar a { gap: 0.35rem; color: var(--accent); }
+.episode-toolbar {
+  display: flex; justify-content: space-between; align-items: center; gap: 0.5rem;
+  padding-block: 0.625rem; border-block-end: 1px solid var(--ink);
+}
+.episode-toolbar > :is(.archive-back, .episode-toolbar-action) {
+  min-height: 44px; font-size: 0.6875rem; font-weight: 800;
+}
+.episode-toolbar .archive-back { color: var(--accent); }
+.episode-toolbar-action {
+  display: inline-flex; align-items: center; justify-content: center; min-inline-size: 7rem;
+  padding-inline: 0.7rem; border-radius: 3px;
+}
 .season-delete { display: block; margin-block-start: 0.5rem; color: var(--accent); }
-.detail-toolbar .detail-edit { color: var(--ink); border: 1px solid var(--rule); border-radius: 3px; padding-inline: 0.7rem; }
+.episode-toolbar .detail-edit { color: var(--ink); border: 1px solid var(--rule); text-decoration: none; }
+.episode-toolbar .detail-edit:hover { text-decoration: underline; }
 .detail-reading { max-width: 900px; margin-inline: auto; }
 .detail-hero {
   display: grid; grid-template-columns: minmax(0, 1fr) clamp(9rem, 23%, 12rem); align-items: start;
-  gap: clamp(0.75rem, 2.5vw, 1.5rem); border-block-start: 1px solid var(--ink); padding-block-start: 14px;
+  gap: clamp(0.75rem, 2.5vw, 1.5rem); padding-block-start: 14px;
 }
 .detail-hero[data-has-cover] { grid-template-columns: clamp(6rem, 17%, 9rem) minmax(0, 1fr) clamp(9rem, 23%, 12rem); }
 .detail-cover .archive-thumbnail { aspect-ratio: 4 / 5; border-radius: 0.3rem; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
@@ -337,7 +349,6 @@ main:has(.journal-header) { padding-block-start: 0; }
   .row-copy strong { display: block; line-height: 1.2; }
   .row-synopsis { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .row-meta { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .detail-toolbar { margin-block: 0 0.65rem; }
   .detail-hero, .detail-hero[data-has-cover] { gap: 0.75rem; padding-block-start: 10px; }
   .detail-hero { grid-template-columns: minmax(0, 1fr); }
   .detail-hero[data-has-cover] { grid-template-columns: clamp(4.25rem, 23vw, 6rem) minmax(0, 1fr); }
@@ -494,7 +505,7 @@ main:has(.journal-header) { padding-block-start: 0; }
 @media (min-width: 651px) {
   main.wrap:has(.journal-header) { width: min(100% - 56px, 864px); }
   .journal-header:has(~ .editor-heading) { margin-block-end: 0; min-height: 55px; }
-  .journal-header:has(~ :is(.archive-detail, .archive-ranking, .photo-gallery)) { margin-block-end: 0; }
+  .journal-header:has(~ :is(.archive-detail, .episode-toolbar, .archive-ranking, .photo-gallery)) { margin-block-end: 0; }
   .journal-brand { font-weight: 850; line-height: 1; }
   .journal-nav { column-gap: 19px; }
   .journal-nav a, .journal-signout { font-size: 12px; }
@@ -514,8 +525,7 @@ main:has(.journal-header) { padding-block-start: 0; }
   .archive-index .archive-rows a { min-height: 39px; }
   .archive-index .row-copy strong { font-weight: 850; }
   .archive-index :is(.row-synopsis, .row-meta, .row-number) { font-size: 10px; }
-  .detail-toolbar { padding-block: 13px 16px; margin: 0 0 14px; }
-  .detail-toolbar a { min-height: 35px; font-size: 11px; font-weight: 800; }
+  .episode-toolbar > :is(.archive-back, .episode-toolbar-action) { min-height: 35px; }
   .episode-journal .detail-reading h1 { line-height: 0.95; font-weight: 500; letter-spacing: -0.045em; }
   .detail-storyline { font-size: 17px; }
   .detail-photos { margin-block-start: 24px; padding-block-start: 14px; }
@@ -537,7 +547,7 @@ main:has(.journal-header) { padding-block-start: 0; }
   .photo-gallery .gallery-photo-number { display: block; padding: 5px 9px; color: var(--muted); font: 500 10px/1.4 var(--mono); }
 }
 @media (max-width: 650px) {
-  .journal-header:has(~ .editor-heading) { margin-block-end: 0; }
+  .journal-header:has(~ :is(.editor-heading, .episode-toolbar, .archive-detail)) { margin-block-end: 0; }
   .archive-ranking, .season-photos { padding-block-start: 0.85rem; }
   .episode-journal :is(.archive-ranking, .season-photos) h1 { margin-block-start: 0; }
   .season-photos .photo-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }

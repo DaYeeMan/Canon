@@ -698,6 +698,28 @@ it('refreshes after a selected season is deleted while the editor is open, witho
   expect(app.store.save).toHaveBeenLastCalledWith(expect.objectContaining({ season_id: null }), expect.objectContaining({ version: original.version }));
 });
 
+it('replaces Edit with Save in the shared toolbar and backs out to the episode without saving the draft', async () => {
+  const app = setup('#/episode/first', [original]);
+  await title('Original');
+  const edit = screen.getByRole('link', { name: 'Edit episode' });
+  const toolbar = edit.closest('.episode-toolbar');
+  expect(toolbar?.contains(screen.getByRole('link', { name: 'Back to archive' }))).toBe(true);
+  fireEvent.click(edit);
+  await screen.findByDisplayValue('Original');
+  const back = screen.getByRole('link', { name: 'Back to episode' });
+  const save = button('Save');
+  expect(save.closest('.episode-toolbar')).toBe(back.closest('.episode-toolbar'));
+  expect(save.closest('.episode-toolbar')).not.toBeNull();
+  expect(back.getAttribute('href')).toBe('#/episode/first');
+  change('Title', 'Unsaved edit');
+  fireEvent.click(back);
+  await title('Original');
+  expect(app.store.save).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('link', { name: 'Edit episode' }));
+  await screen.findByDisplayValue('Unsaved edit');
+  expect(screen.getByText('Draft recovered from this browser.')).toBeTruthy();
+});
+
 it('returns from episode detail to the browsed archive without changing the current season', async () => {
   const app = setup('#/', [archiveRow], archiveSeasons, 't');
   await title('Making Maps');

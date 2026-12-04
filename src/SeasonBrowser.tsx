@@ -225,9 +225,9 @@ export function EpisodeDetail({ row, number, seasons, editHref, backHref }: {
 }) {
   const hasCover = !!coverPhoto(row?.photos);
   return <section className="archive-detail">
-    <div className="detail-toolbar">
+    <div className="episode-toolbar">
       <BackToArchive href={backHref} />
-      {row && <a className="detail-edit" href={editHref}>Edit episode</a>}
+      {row && <a className="episode-toolbar-action detail-edit" href={editHref}>Edit episode</a>}
     </div>
     {!row ? <h1>Episode not found.</h1> : <article className="detail-reading">
       <header className="detail-hero" data-has-cover={hasCover || undefined}>

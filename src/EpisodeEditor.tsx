@@ -4,9 +4,10 @@ import { draftKey, episodeWasPurged, purgeKey, readEpisodeDraft, removeMatchingD
 import { PHOTO_LIMIT, type PhotoChange } from './photos';
 import { PhotoWorkStopped, StalePhotos, uploadQueuedPhoto, type QueuedPhoto } from './photoUploads';
 import { PhotoEditor } from './PhotoEditor';
-import { ratingLabel, seasonChoices } from './archive';
+import { episodeRoot, ratingLabel, seasonChoices } from './archive';
 import { coverageFor, periodFor, periodLabel } from './periods';
 import { Chevron, PeriodCoverage, PeriodPicker, type PeriodSelection } from './PeriodPicker';
+import { BackToArchive } from './BackToArchive';
 
 const ratingError = 'Use 1–10, with at most one decimal place.';
 const validRating = (value: string) => /^(?:[1-9](?:\.[0-9])?|10(?:\.0)?)?$/.test(value);
@@ -371,9 +372,11 @@ export function EpisodeEditor({ id, scope, data, store, refresh, purgedIds, onCu
     </>;
   }
   return <>
-    <div className="editor-heading">
-      <h1>{id ? 'Edit episode' : 'New episode'}</h1>
-      <button className="editor-save archive-hover-underline" type="submit" form="episode-edit-form" disabled={busy || blocked}
+    <div className={id ? 'episode-toolbar' : 'editor-heading'}>
+      {id ? <><h1 className="archive-sr">Edit episode</h1>
+        <BackToArchive href={current && !current.trashed_at ? episodeRoot + id : '#/'}
+          label={current && !current.trashed_at ? 'Back to episode' : 'Back to archive'} /></> : <h1>New episode</h1>}
+      <button className={`editor-save archive-hover-underline${id ? ' episode-toolbar-action' : ''}`} type="submit" form="episode-edit-form" disabled={busy || blocked}
         aria-describedby={error && errorArea === 'editor' ? 'editor-feedback' : undefined}>
         <span className="archive-control-label">{busy ? 'Working…' : coverage?.covered ? 'Save anyway' : 'Save'}</span>
       </button>
