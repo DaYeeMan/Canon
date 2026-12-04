@@ -10,7 +10,7 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 it.each([false, true])('opens an ordered photo from gallery=%s and returns focus to its exact trigger', (gallery) => {
   render(<EpisodePhotos photos={photos} episodeHref="#/episode/test" gallery={gallery} />);
-  if (!gallery) expect(screen.getByRole('link', { name: 'View all photos (2)' }).getAttribute('href')).toBe('#/episode/test/photos');
+  if (!gallery) expect(screen.queryByRole('link', { name: /View all photos/i })).toBeNull();
   const opener = screen.getByRole('button', { name: 'Open photo 2' });
   fireEvent.click(opener);
   const viewer = screen.getByRole('dialog', { name: 'Photo viewer' });

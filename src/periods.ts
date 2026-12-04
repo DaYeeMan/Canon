@@ -10,6 +10,31 @@ function civilDay(text: string) {
   return Number.isFinite(day) && iso(day) === text ? day : NaN;
 }
 
+// Keep calendar navigation in the same civil-date domain as saved periods.
+function boundedISO(day: number) {
+  const date = iso(day);
+  return Number.isFinite(civilDay(date)) ? date : null;
+}
+
+export function shiftCalendarDate(date: string, offset: number) {
+  const day = civilDay(date);
+  return Number.isFinite(day) ? boundedISO(day + offset) : null;
+}
+
+export function shiftCalendarMonth(month: string, offset: number) {
+  const date = new Date(civilDay(`${month}-01`) * dayMs);
+  if (!Number.isFinite(date.getTime())) return null;
+  date.setUTCMonth(date.getUTCMonth() + offset);
+  return boundedISO(date.getTime() / dayMs)?.slice(0, 7) ?? null;
+}
+
+export function calendarDays(month: string) {
+  const start = civilDay(`${month}-01`);
+  if (!Number.isFinite(start)) return [];
+  const monday = start - (new Date(start * dayMs).getUTCDay() + 6) % 7;
+  return Array.from({ length: 42 }, (_, i) => boundedISO(monday + i));
+}
+
 export function periodFor(kind: PeriodKind, selection: string, end: string): Period | null {
   if (kind === 'undated') return { period_kind: kind, period_start: null, period_end: null };
   let start = civilDay(kind === 'month' ? `${selection}-01` : selection);
@@ -31,7 +56,7 @@ type CoverageRow = Pick<Period, 'period_start' | 'period_end'> & {
   id: string; season_id: string | null; title: string; trashed_at: string | null;
 };
 
-export function coverageFor(period: Period, season: string | null, id: string | null, episodes: CoverageRow[]) {
+export function coverageFor(period: Pick<Period, 'period_start' | 'period_end'>, season: string | null, id: string | null, episodes: CoverageRow[]) {
   const start = civilDay(period.period_start ?? '');
   const end = civilDay(period.period_end ?? '');
   const ranges: { start: number; end: number }[] = [];

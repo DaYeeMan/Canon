@@ -28,3 +28,16 @@ export function rankEpisodes(rows: Episode[]) {
   return rows.filter((row): row is Episode & { rating: number } => !row.trashed_at && row.rating !== null)
     .sort((a, b) => b.rating - a.rating || creationOrder(a, b));
 }
+
+export function seasonChoices(seasons: Season[], rows: Episode[], currentId: string | null) {
+  const named = orderSeasons(seasons);
+  const unassigned = rows.some((row) => !row.trashed_at && row.season_id === null);
+  const fallback = named.find(({ id }) => id === currentId) ?? named[0];
+  return {
+    named, unassigned,
+    resolve(selection?: string | null) {
+      if (selection === null && unassigned) return undefined;
+      return named.find(({ id }) => id === selection) ?? fallback;
+    },
+  };
+}

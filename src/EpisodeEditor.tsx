@@ -4,10 +4,11 @@ import { draftKey, episodeWasPurged, purgeKey, readEpisodeDraft, removeMatchingD
 import { PHOTO_LIMIT, type PhotoChange } from './photos';
 import { PhotoWorkStopped, StalePhotos, uploadQueuedPhoto, type QueuedPhoto } from './photoUploads';
 import { PhotoEditor } from './PhotoEditor';
-import { ratingLabel } from './archive';
-import { coverageFor, dateRange, periodFor, periodKinds, periodLabel, type PeriodKind } from './periods';
+import { ratingLabel, seasonChoices } from './archive';
+import { coverageFor, periodFor, periodLabel } from './periods';
+import { Chevron, PeriodCoverage, PeriodPicker, type PeriodSelection } from './PeriodPicker';
 
-const ratingHelp = 'Enter a rating from 1 to 10 with at most one decimal place (for example, 7.5), or leave it blank.';
+const ratingError = 'Use 1–10, with at most one decimal place.';
 const validRating = (value: string) => /^(?:[1-9](?:\.[0-9])?|10(?:\.0)?)?$/.test(value);
 
 const periodNames = { undated: 'Undated', day: 'Day', week: 'Week (Monday–Sunday)', month: 'Month', custom: 'Custom range' };
@@ -32,7 +33,7 @@ function Copy({ fields, data }: { fields: Fields; data: JournalData }) {
 export function EpisodeEditor({ id, scope, data, store, refresh, purgedIds, onCurrent, onSaved, clearNotice }: {
   id: string | null; scope: string; data: JournalData; store: EpisodeStore; refresh: () => Promise<void>;
   purgedIds: ReadonlySet<string>; onCurrent: (row: Episode, expectedVersion?: string | null) => void;
-  onSaved: (row: Episode, message: string, navigate: boolean, expectedVersion: string | null) => void; clearNotice: () => void;
+  onSaved: (row: Episode, message: string | null, navigate: boolean, expectedVersion: string | null) => void; clearNotice: () => void;
 }) {
   const key = draftKey(scope, id);
   const [initial] = useState(() => readEpisodeDraft(key));
@@ -48,6 +49,17 @@ export function EpisodeEditor({ id, scope, data, store, refresh, purgedIds, onCu
   const setError = (message: string, area: 'editor' | 'photos' = 'editor') => setFeedback({ message, area });
   const [stale, setStale] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [periodOpen, setPeriodOpen] = useState(false);
+  const periodTrigger = useRef<HTMLButtonElement>(null);
+  const returnPeriodFocus = useRef(false);
+  useLayoutEffect(() => {
+    if (periodOpen) return;
+    // Only restore focus after a picker has requested dismissal.
+    if (returnPeriodFocus.current) {
+      returnPeriodFocus.current = false;
+      periodTrigger.current?.focus({ preventScroll: true });
+    }
+  }, [periodOpen]);
   const [queue, setQueue] = useState<QueuedPhoto[]>([]);
   const [navigationWarning, setNavigationWarning] = useState(false);
   const pageEpoch = useRef(0);
@@ -109,8 +121,10 @@ export function EpisodeEditor({ id, scope, data, store, refresh, purgedIds, onCu
 
   const { fields } = draft;
   // Derive the usable assignment without rewriting the recovered draft or its revision.
-  const seasonId = data.seasons.find(({ id }) => id === fields.season)?.id ?? null;
-  const missingSeason = !!fields.season && seasonId === null;
+  const choices = seasonChoices(data.seasons, data.episodes.filter((row) => !purgedIds.has(row.id) && !episodeWasPurged(scope, row.id)), data.currentSeasonId);
+  const missingSeason = !!fields.season && !choices.named.some(({ id }) => id === fields.season);
+  const selectedSeason = choices.resolve(fields.season && !missingSeason ? fields.season : null);
+  const seasonId = selectedSeason?.id ?? null;
   const period = periodFor(fields.kind, fields.date, fields.end);
   const rating = fields.rating ?? current?.rating?.toString() ?? '';
   const ratingText = rating.trim();
@@ -169,8 +183,19 @@ export function EpisodeEditor({ id, scope, data, store, refresh, purgedIds, onCu
   function change<K extends keyof Fields>(field: K, value: Fields[K]) {
     setError('');
     clearNotice();
-    persist({ ...draft, fields: { ...fields, [field]: value,
-      ...(field === 'kind' && fields.kind !== value ? { date: '', end: '' } : {}) } });
+    persist({ ...draft, fields: { ...fields, [field]: value } });
+  }
+  function closePeriod() {
+    returnPeriodFocus.current = true;
+    setPeriodOpen(false);
+  }
+  function applyPeriod(selection: PeriodSelection) {
+    if (fields.kind !== selection.kind || fields.date !== selection.date || fields.end !== selection.end) {
+      setError('');
+      clearNotice();
+      persist({ ...draft, fields: { ...fields, ...selection } });
+    }
+    closePeriod();
   }
   function startFromNewer() {
     if (!current || current.trashed_at || !changed) return;
@@ -272,7 +297,7 @@ export function EpisodeEditor({ id, scope, data, store, refresh, purgedIds, onCu
   async function mutate(action: 'save' | 'trash') {
     if (locked.current || blocked || (target && episodeWasPurged(scope, target))) return;
     if (action === 'save' && !saveFields) {
-      setError(!fields.title.trim() ? 'Enter a title.' : ratingInvalid ? ratingHelp : 'Choose a valid period. The end date cannot be before the start date.');
+      setError(!fields.title.trim() ? 'Enter a title.' : ratingInvalid ? ratingError : 'Choose a valid period. The end date cannot be before the start date.');
       return;
     }
     if (action === 'trash' && !current) return;
@@ -281,6 +306,8 @@ export function EpisodeEditor({ id, scope, data, store, refresh, purgedIds, onCu
     setNavigationWarning(false);
     setError('');
     clearNotice();
+    // Returning to the edited episode confirms a normal edit; new entries return to the archive.
+    const saveNotice = id === null ? 'Saved.' : null;
     const submission = action === 'save' && !id && !draft.episodeId ? persist(draft) : draft;
     const expected = raw.current;
     const canContinue = photoWorkIsCurrent();
@@ -306,9 +333,9 @@ export function EpisodeEditor({ id, scope, data, store, refresh, purgedIds, onCu
           onSaved(finished, 'Text saved. Photo uploads were interrupted.', false, finished.version);
         } else if (failed || queue.some((job) => job.failed)) {
           onSaved(finished, 'Text saved. Some photos did not upload.', false, finished.version);
-        } else onSaved(finished, 'Saved.', true, finished.version);
+        } else onSaved(finished, saveNotice, true, finished.version);
       } else if (row) {
-        onSaved(row, action === 'save' ? 'Saved.' : 'Moved to Trash.', active.current, action === 'trash' ? current!.version : base.version);
+        onSaved(row, action === 'save' ? saveNotice : 'Moved to Trash.', active.current, action === 'trash' ? current!.version : base.version);
       } else if (active.current) {
         if (!current) { setError('Could not confirm the save. Your draft is still here.'); return; }
         setStale(true);
@@ -345,9 +372,9 @@ export function EpisodeEditor({ id, scope, data, store, refresh, purgedIds, onCu
   return <>
     <div className="editor-heading">
       <h1>{id ? 'Edit episode' : 'New episode'}</h1>
-      <button className="editor-save" type="submit" form="episode-edit-form" disabled={busy || blocked}
+      <button className="editor-save archive-hover-underline" type="submit" form="episode-edit-form" disabled={busy || blocked}
         aria-describedby={error && errorArea === 'editor' ? 'editor-feedback' : undefined}>
-        {busy ? 'Working…' : coverage?.covered ? 'Save anyway' : 'Save'}
+        <span className="archive-control-label">{busy ? 'Working…' : coverage?.covered ? 'Save anyway' : 'Save'}</span>
       </button>
     </div>
     <div id="editor-feedback" className="editor-feedback">{error && errorArea === 'editor' && <p role="alert">{error}</p>}</div>
@@ -371,29 +398,23 @@ export function EpisodeEditor({ id, scope, data, store, refresh, purgedIds, onCu
           <label className="writing-synopsis">Episode Synopsis<textarea rows={2} value={fields.synopsis} onChange={(e) => change('synopsis', e.target.value)} /></label>
         </div>
         <div className="episode-options">
-          <label>Season<select value={seasonId ?? ''} aria-describedby={missingSeason ? 'episode-season-unavailable' : undefined}
-            onChange={(e) => change('season', e.target.value)}><option value="">Unassigned</option>
-            {data.seasons.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}</select></label>
+          {choices.named.length || choices.unassigned ? <label>Season<select value={seasonId ?? ''} aria-describedby={missingSeason ? 'episode-season-unavailable' : undefined}
+            onChange={(e) => change('season', e.target.value)}>
+            {choices.unassigned && <option value="">Unassigned</option>}
+            {choices.named.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}</select></label> :
+            <p className="label">No seasons yet.</p>}
           {missingSeason && <p id="episode-season-unavailable" className="label" role="status">
-            The selected season is no longer available. Saving will leave this episode Unassigned unless you choose another season.
+            The selected season is no longer available. Saving will {selectedSeason ? `use ${selectedSeason.name}` : 'leave this episode Unassigned'} unless you choose another season.
           </p>}
-          <label>Period<select value={fields.kind} onChange={(e) => change('kind', e.target.value as PeriodKind)}>
-            {periodKinds.map((kind) => <option value={kind} key={kind}>{periodNames[kind]}</option>)}</select></label>
-          {fields.kind !== 'undated' && <label>{fields.kind === 'day' ? 'Day' : fields.kind === 'week' ? 'Day in week' : fields.kind === 'month' ? 'Month' : 'Start date'}
-            <input type={fields.kind === 'month' ? 'month' : 'date'} placeholder={fields.kind === 'month' ? 'YYYY-MM' : undefined} required
-              value={fields.date} onChange={(e) => change('date', e.target.value)} /></label>}
-          {fields.kind === 'custom' && <label>End date<input type="date" required min={fields.date || undefined} value={fields.end} onChange={(e) => change('end', e.target.value)} /></label>}
-          {period?.period_start && <p className="label">{periodLabel(period)}</p>}
+          <button ref={periodTrigger} className="period-trigger" type="button" aria-haspopup="dialog" aria-expanded={periodOpen}
+            aria-label={`Period: ${period ? periodLabel(period) : 'Choose a valid period'}`} onClick={() => setPeriodOpen(true)}>
+            <span>Period</span><strong>{period ? periodLabel(period) : 'Choose a valid period'} <Chevron direction="down" /></strong>
+          </button>
           <div className="episode-rating-field">
-            <label>Rating<input inputMode="decimal" value={rating} aria-describedby="episode-rating-help"
+            <label>Rating<input inputMode="decimal" value={rating} aria-describedby={error === ratingError ? 'editor-feedback' : undefined}
               aria-invalid={ratingInvalid || undefined} onChange={(event) => change('rating', event.target.value)} /></label>
-            <p className="label" id="episode-rating-help">{ratingHelp}</p>
           </div>
-          <div aria-live="polite">{!!coverage?.covered && <div className="period-coverage">
-            <p>{coverage.covered === coverage.total ? 'Full' : 'Partial'} coverage: {coverage.covered} of {coverage.total} {coverage.total === 1 ? 'day' : 'days'}</p>
-            <p>Covered dates: {coverage.dates.map(({ start, end }) => <mark key={start}>{dateRange(start, end)}</mark>)}</p>
-            <p>Overlapping episodes:</p><ul>{coverage.titles.map((title, index) => <li key={`${title}:${index}`}>{title}</li>)}</ul>
-          </div>}</div>
+          <div aria-live="polite">{coverage && <PeriodCoverage coverage={coverage} />}</div>
         </div>
         {store.photos && <PhotoEditor photos={current?.photos ?? []} queue={queue} disabled={busy || blocked} select={selectPhotos}
           unqueue={(id) => setQueue((items) => items.filter((job) => job.id !== id))} retry={(job) => void retryPhoto(job)} change={(action) => void editPhotos(action)} />}
@@ -403,5 +424,7 @@ export function EpisodeEditor({ id, scope, data, store, refresh, purgedIds, onCu
       {current && !blocked && <button className="text-button" type="button" disabled={busy} onClick={() => void mutate('trash')}>Move to Trash</button>}
     </form>
     {discardControl()}
+    {periodOpen && <PeriodPicker initial={fields} onDismiss={closePeriod} onApply={applyPeriod}
+      coverageForRange={(range) => coverageFor(range, seasonId, target ?? null, data.episodes)} />}
   </>;
 }

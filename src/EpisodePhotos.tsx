@@ -1,4 +1,6 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { episodeHref as linkToEpisode, orderEpisodes, seasonChoices } from './archive';
+import type { Episode, JournalData } from './episodes';
 import { readyPhotos, type Photo, type PhotoStore } from './photos';
 
 export const PhotoStoreContext = createContext<PhotoStore | undefined>(undefined);
@@ -23,44 +25,70 @@ export function PrivatePhoto({ path, alt, fallback = null }: { path: string; alt
   return loaded && loaded.path === path && loaded.store === store ? <img src={loaded.url} alt={alt} draggable={false} /> : fallback;
 }
 
+type PhotoEntry = { key: string; photo: Photo; source?: { href: string; title: string } };
+
+export function SeasonPhotos({ data, rows }: { data: JournalData; rows: Episode[] }) {
+  const [selection, setSelection] = useState<string | null>();
+  const choices = seasonChoices(data.seasons, rows, data.currentSeasonId);
+  const seasonId = choices.resolve(selection)?.id ?? null;
+  const hasSeason = choices.named.length > 0 || choices.unassigned;
+  const entries = orderEpisodes(rows.filter((row) => !row.trashed_at && row.season_id === seasonId)).flatMap((row) =>
+    readyPhotos(row.photos).map((photo) => ({ key: `${row.id}:${photo.id}`, photo, source: { href: linkToEpisode(row), title: row.title } })));
+  return <section className="photo-section photo-gallery season-photos" aria-labelledby="season-photos-title">
+    <h1 id="season-photos-title">Photos</h1>
+    {hasSeason ? <label className="photo-season-select">Season
+      <select aria-label="Photo season" value={seasonId ?? ''} onChange={(event) => setSelection(event.target.value || null)}>
+        {choices.named.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+        {choices.unassigned && <option value="">Unassigned</option>}
+      </select>
+    </label> : <p>No seasons yet.</p>}
+    {entries.length ? <p className="gallery-count">{entries.length} {entries.length === 1 ? 'photo' : 'photos'}</p> :
+      <p>{hasSeason ? 'No photos in this season.' : 'Photos will appear here when you add them to an episode.'}</p>}
+    <PhotoCollection key={seasonId ?? ''} entries={entries} gallery label="Season photos" />
+  </section>;
+}
+
 export function EpisodePhotos({ photos, episodeHref, gallery, episodeTitle }: { photos: Photo[]; episodeHref: string; gallery: boolean; episodeTitle?: string }) {
   const ordered = readyPhotos(photos);
-  const [selected, setSelected] = useState<string | null>(null);
-  const opener = useRef<HTMLButtonElement | null>(null);
-  const index = ordered.findIndex(({ id }) => id === selected);
-  function close() {
-    setSelected(null);
-    opener.current?.focus({ preventScroll: true });
-  }
   if (!gallery && !ordered.length) return null;
   return <section className={`photo-section ${gallery ? 'photo-gallery' : 'detail-photos'}`} aria-label={gallery ? 'Episode photo gallery' : 'Photos'}>
     {gallery ? <><a className="archive-back" href={episodeHref}>← Back to episode</a>
       {episodeTitle && <p className="gallery-context archive-kicker">{episodeTitle}</p>}
       <h1>Photo gallery</h1>
       {!!ordered.length && <p className="gallery-count">{ordered.length} {ordered.length === 1 ? 'photo' : 'photos'}</p>}</> :
-      <div className="photo-heading"><h2 className="archive-kicker">Photos</h2><a href={`${episodeHref}/photos`}>View all photos ({ordered.length})</a></div>}
+      <div className="photo-heading"><h2 className="archive-kicker">Photos</h2></div>}
     {!ordered.length && <p>No photos in this episode.</p>}
-    <ol className={gallery ? 'photo-grid' : 'photo-strip'}>
-      {(gallery ? ordered : ordered.slice(0, 4)).map((photo, i) => <li key={photo.id}>
-        <button className="photo-tile" type="button" aria-label={`Open photo ${i + 1}`} onClick={(event) => {
-          opener.current = event.currentTarget;
-          setSelected(photo.id);
-        }}><PrivatePhoto path={photo.thumbnail_path} alt="" fallback={<span aria-hidden="true">{i + 1}</span>} /></button>
-        {gallery && <span className="gallery-photo-number" aria-hidden="true">{String(i + 1).padStart(2, '0')}</span>}
-      </li>)}
-    </ol>
-    {index >= 0 && <Viewer photos={ordered} index={index} episodeTitle={episodeTitle} close={close}
-      select={(next) => { if (ordered[next]) setSelected(ordered[next].id); }} opener={opener.current} />}
+    <PhotoCollection entries={ordered.map((photo) => ({ key: photo.id, photo }))} gallery={gallery} episodeTitle={episodeTitle} />
   </section>;
 }
 
-function Viewer({ photos, index, episodeTitle, close, select, opener }: {
-  photos: Photo[]; index: number; episodeTitle?: string; close: () => void; select: (index: number) => void; opener: HTMLButtonElement | null;
+function PhotoCollection({ entries, gallery, episodeTitle, label }: { entries: PhotoEntry[]; gallery: boolean; episodeTitle?: string; label?: string }) {
+  const [selected, setSelected] = useState<string | null>(null);
+  const opener = useRef<HTMLButtonElement | null>(null);
+  const index = entries.findIndex((entry) => entry.key === selected);
+  return <>
+    <ol className={gallery ? 'photo-grid' : 'photo-strip'} aria-label={label} role="list">
+      {(gallery ? entries : entries.slice(0, 4)).map(({ key, photo, source }, i) => <li key={key}>
+        <button className="photo-tile" type="button" aria-label={`Open photo ${i + 1}${source ? ` from ${source.title}` : ''}`} onClick={(event) => {
+          opener.current = event.currentTarget;
+          setSelected(key);
+        }}><PrivatePhoto path={photo.thumbnail_path} alt="" fallback={<span aria-hidden="true">{i + 1}</span>} /></button>
+        {gallery && <span className="gallery-photo-number" aria-hidden="true">{String(i + 1).padStart(2, '0')}</span>}
+        {source && <a className="gallery-source" href={source.href}>{source.title}</a>}
+      </li>)}
+    </ol>
+    {index >= 0 && <Viewer entries={entries} index={index} episodeTitle={episodeTitle} close={() => setSelected(null)}
+      select={(next) => { if (entries[next]) setSelected(entries[next].key); }} opener={opener.current} />}
+  </>;
+}
+
+function Viewer({ entries, index, episodeTitle, close, select, opener }: {
+  entries: PhotoEntry[]; index: number; episodeTitle?: string; close: () => void; select: (index: number) => void; opener: HTMLButtonElement | null;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const filmstrip = useRef<HTMLDivElement>(null);
-  const photo = photos[index];
+  const { key, photo, source } = entries[index];
   const touch = useRef<{ x: number; y: number } | null>(null);
   useLayoutEffect(() => {
     const node = dialog.current!;
@@ -112,24 +140,24 @@ function Viewer({ photos, index, episodeTitle, close, select, opener }: {
       if (Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(end.clientY - start.y) * 1.5) select(index + (dx < 0 ? 1 : -1));
     }}>
     <header className="photo-viewer-header">
-      <div><p className="photo-viewer-kicker">Episode photos</p>{episodeTitle && <h2>{episodeTitle}</h2>}</div>
+      <div><p className="photo-viewer-kicker">Episode photos</p>{source ? <h2><a href={source.href}>{source.title}</a></h2> : episodeTitle && <h2>{episodeTitle}</h2>}</div>
       <button ref={closeButton} className="photo-viewer-icon" type="button" aria-label="Close photo viewer" onClick={close}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
       </button>
     </header>
     <div className="photo-viewer-layout">
-      <div className="photo-viewer-image"><PrivatePhoto key={photo.id} alt={`Photo ${index + 1}`} path={photo.display_path}
+      <div className="photo-viewer-image"><PrivatePhoto key={key} alt={`Photo ${index + 1}${source ? ` from ${source.title}` : ''}`} path={photo.display_path}
         fallback={<p>Image not available yet.</p>} /></div>
       <button className="photo-viewer-icon photo-viewer-previous" type="button" aria-label="Previous photo" disabled={index === 0} onClick={() => select(index - 1)}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7" /></svg>
       </button>
-      <p className="photo-viewer-count" role="status">Photo {index + 1} of {photos.length}</p>
-      <button className="photo-viewer-icon photo-viewer-next" type="button" aria-label="Next photo" disabled={index === photos.length - 1} onClick={() => select(index + 1)}>
+      <p className="photo-viewer-count" role="status">Photo {index + 1} of {entries.length}</p>
+      <button className="photo-viewer-icon photo-viewer-next" type="button" aria-label="Next photo" disabled={index === entries.length - 1} onClick={() => select(index + 1)}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>
       </button>
       <div className="photo-viewer-filmstrip" ref={filmstrip}>
-        <ol aria-label="Photo filmstrip">{photos.map((item, i) => <li key={item.id}>
-          <button type="button" aria-label={`Go to photo ${i + 1}`} aria-current={i === index ? true : undefined} onClick={() => select(i)}>
+        <ol aria-label="Photo filmstrip">{entries.map(({ key, photo: item, source: origin }, i) => <li key={key}>
+          <button type="button" aria-label={`Go to photo ${i + 1}${origin ? ` from ${origin.title}` : ''}`} aria-current={i === index ? true : undefined} onClick={() => select(i)}>
             <PrivatePhoto path={item.thumbnail_path} alt="" fallback={<span aria-hidden="true">{i + 1}</span>} />
           </button>
         </li>)}</ol>

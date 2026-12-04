@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { BackupError } from './backup';
+import { BackToArchive } from './BackToArchive';
 
 export function BackupView({ backup }: { backup: (signal: AbortSignal) => Promise<Uint8Array<ArrayBuffer>> }) {
   const active = useRef<AbortController | null>(null);
@@ -35,7 +36,7 @@ export function BackupView({ backup }: { backup: (signal: AbortSignal) => Promis
   }
 
   return <section className="season-settings">
-    <a className="archive-back" href="#/"><span aria-hidden="true">←</span> Back to archive</a>
+    <BackToArchive href="#/" />
     <h1>Journal backup</h1>
     <p>Download your saved entries, seasons, and both stored sizes of each gallery photo. Trash and unsaved drafts are not included.</p>
     <p>The ZIP is not encrypted. Keep it private; older backups may contain entries you delete later.</p>

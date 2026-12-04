@@ -142,7 +142,7 @@ describe('journal session gate', () => {
   it('keeps the archive Backup link hidden until the owner capability resolves, even for an empty journal', async () => {
     const pending = deferredCapability();
     setup('/', true, { allowed: () => pending.promise, empty: true });
-    await screen.findByText('No episodes yet.');
+    await screen.findByText('No seasons yet. Create a season in Manage seasons to organize your episodes.');
     expect(screen.queryByRole('link', { name: 'Backup' })).toBeNull();
     await act(async () => pending.resolve(true));
     expect(screen.getByRole('link', { name: 'Backup' }).getAttribute('href')).toBe('#/backup');
