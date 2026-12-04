@@ -4,9 +4,10 @@ import { draftKey, episodeWasPurged, purgeKey, readEpisodeDraft, removeMatchingD
 import { PHOTO_LIMIT, type PhotoChange } from './photos';
 import { PhotoWorkStopped, StalePhotos, uploadQueuedPhoto, type QueuedPhoto } from './photoUploads';
 import { PhotoEditor } from './PhotoEditor';
-import { ratingLabel, seasonChoices } from './archive';
+import { episodeRoot, ratingLabel, seasonChoices } from './archive';
 import { coverageFor, periodFor, periodLabel } from './periods';
 import { Chevron, PeriodCoverage, PeriodPicker, type PeriodSelection } from './PeriodPicker';
+import { BackToArchive } from './BackToArchive';
 
 const ratingError = 'Use 1–10, with at most one decimal place.';
 const validRating = (value: string) => /^(?:[1-9](?:\.[0-9])?|10(?:\.0)?)?$/.test(value);
@@ -33,7 +34,8 @@ function Copy({ fields, data }: { fields: Fields; data: JournalData }) {
 export function EpisodeEditor({ id, scope, data, store, refresh, purgedIds, onCurrent, onSaved, clearNotice }: {
   id: string | null; scope: string; data: JournalData; store: EpisodeStore; refresh: () => Promise<void>;
   purgedIds: ReadonlySet<string>; onCurrent: (row: Episode, expectedVersion?: string | null) => void;
-  onSaved: (row: Episode, message: string | null, navigate: boolean, expectedVersion: string | null) => void; clearNotice: () => void;
+  onSaved: (row: Episode, message: string | null, navigate: boolean, expectedVersion: string | null, warning?: boolean) => void;
+  clearNotice: () => void;
 }) {
   const key = draftKey(scope, id);
   const [initial] = useState(() => readEpisodeDraft(key));
@@ -323,16 +325,16 @@ export function EpisodeEditor({ id, scope, data, store, refresh, purgedIds, onCu
       if (row && action === 'save' && store.photos && queue.length) {
         if (!canContinue()) {
           if (active.current) acceptSavedText(row, submission.episodeId);
-          onSaved(row, 'Text saved. Photo uploads were interrupted.', false, base.version);
+          onSaved(row, 'Text saved. Photo uploads were interrupted.', false, base.version, true);
           return;
         }
         onCurrent(row, base.version);
         acceptSavedText(row, submission.episodeId);
         const { row: finished, failed } = await uploadJobs(row, queue.filter((job) => !job.failed), false, canContinue);
         if (!canContinue()) {
-          onSaved(finished, 'Text saved. Photo uploads were interrupted.', false, finished.version);
+          onSaved(finished, 'Text saved. Photo uploads were interrupted.', false, finished.version, true);
         } else if (failed || queue.some((job) => job.failed)) {
-          onSaved(finished, 'Text saved. Some photos did not upload.', false, finished.version);
+          onSaved(finished, 'Text saved. Some photos did not upload.', false, finished.version, true);
         } else onSaved(finished, saveNotice, true, finished.version);
       } else if (row) {
         onSaved(row, action === 'save' ? saveNotice : 'Moved to Trash.', active.current, action === 'trash' ? current!.version : base.version);
@@ -370,9 +372,11 @@ export function EpisodeEditor({ id, scope, data, store, refresh, purgedIds, onCu
     </>;
   }
   return <>
-    <div className="editor-heading">
-      <h1>{id ? 'Edit episode' : 'New episode'}</h1>
-      <button className="editor-save archive-hover-underline" type="submit" form="episode-edit-form" disabled={busy || blocked}
+    <div className={id ? 'episode-toolbar' : 'editor-heading'}>
+      {id ? <><h1 className="archive-sr">Edit episode</h1>
+        <BackToArchive href={current && !current.trashed_at ? episodeRoot + id : '#/'}
+          label={current && !current.trashed_at ? 'Back to episode' : 'Back to archive'} /></> : <h1>New episode</h1>}
+      <button className={`editor-save archive-hover-underline${id ? ' episode-toolbar-action' : ''}`} type="submit" form="episode-edit-form" disabled={busy || blocked}
         aria-describedby={error && errorArea === 'editor' ? 'editor-feedback' : undefined}>
         <span className="archive-control-label">{busy ? 'Working…' : coverage?.covered ? 'Save anyway' : 'Save'}</span>
       </button>

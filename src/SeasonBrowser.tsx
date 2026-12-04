@@ -7,7 +7,7 @@ import { periodLabel } from './periods';
 import { ArchiveScrollStrip } from './ArchiveScrollStrip';
 import { BackToArchive } from './BackToArchive';
 
-export type SeasonAction = { kind: 'current'; id: string | null } | { kind: 'create'; name: string } |
+export type SeasonAction = { kind: 'create'; name: string } |
   { kind: 'rename'; id: string; name: string } | { kind: 'delete'; id: string };
 
 export function SeasonBrowser({ data, rows, season, browse, manageHref, trashHref, backupHref }: {
@@ -43,14 +43,9 @@ export function SeasonsSettings({ data, initialSeason, manage, pending, error, b
 }) {
   const [selected, setSelected] = useState(initialSeason?.id ?? '');
   const season = data.seasons.find(({ id }) => id === selected);
-  const current = data.seasons.find(({ id }) => id === data.currentSeasonId);
-  const isCurrent = !!season && season.id === current?.id;
   return <section className="season-settings">
     <BackToArchive href={backHref} />
     <h1>Manage seasons</h1>
-    <p>Current season: {current?.name ?? 'None'}</p>
-    {current && <button className="text-button" disabled={pending}
-      onClick={() => void manage({ kind: 'current', id: null })}>Clear current season</button>}
     {error && <p role="alert">{error}</p>}
     <section className="season-tools" aria-labelledby="season-create-heading">
       <h2 id="season-create-heading">Create a season</h2>
@@ -64,12 +59,8 @@ export function SeasonsSettings({ data, initialSeason, manage, pending, error, b
           {data.seasons.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
         </select>
       </label>}
-      {season && <>
-        {!isCurrent && <button className="text-button" disabled={pending}
-          onClick={() => void manage({ kind: 'current', id: season.id })}>Make current season</button>}
-        <SeasonManagement key={season.id} season={season} isCurrent={isCurrent} pending={pending} manage={manage}
-          nonempty={data.episodes.some((row) => row.season_id === season.id)} />
-      </>}
+      {season && <SeasonManagement key={season.id} season={season} pending={pending} manage={manage}
+        nonempty={data.episodes.some((row) => row.season_id === season.id)} />}
     </section>
   </section>;
 }
@@ -90,20 +81,19 @@ function SeasonForm({ label, button, initial, submit, pending }: {
   </form>;
 }
 
-function SeasonManagement({ season, isCurrent, pending, manage, nonempty }: {
-  season: Season; isCurrent: boolean; pending: boolean; manage: (action: SeasonAction) => Promise<boolean>; nonempty: boolean;
+function SeasonManagement({ season, pending, manage, nonempty }: {
+  season: Season; pending: boolean; manage: (action: SeasonAction) => Promise<boolean>; nonempty: boolean;
 }) {
   const [confirm, setConfirm] = useState(false);
   return <>
     <SeasonForm key={season.name} label="Season name" button="Rename season" initial={season.name} pending={pending}
       submit={(name) => manage({ kind: 'rename', id: season.id, name })} />
-    {nonempty ? <p>Move or permanently remove its episodes (including Trash) before deleting this season.</p> : isCurrent ?
-      <p>Choose a different current season, or clear it above, before deleting this season.</p> :
+    {nonempty ? <p>Move or permanently remove its episodes (including Trash) before deleting this season.</p> :
       confirm ? <div className="delete-confirm" role="group" aria-label="Confirm season deletion">
         <p>Permanently delete the empty season “{season.name}”?</p>
         <div className="episode-actions"><button onClick={() => setConfirm(false)}>Cancel</button>
           <button disabled={pending} onClick={() => { setConfirm(false); void manage({ kind: 'delete', id: season.id }); }}>Confirm season deletion</button></div>
-      </div> : <button className="text-button" disabled={pending} onClick={() => setConfirm(true)}>Delete empty season</button>}
+      </div> : <button className="text-button season-delete" disabled={pending} onClick={() => setConfirm(true)}>Delete empty season</button>}
   </>;
 }
 
@@ -230,27 +220,32 @@ export function TopRated({ rows, seasons }: { rows: Episode[]; seasons: Season[]
   </section>;
 }
 
-export function EpisodeDetail({ row, seasons, editHref, backHref }: {
-  row: Episode | undefined; seasons: Season[]; editHref: string; backHref: string;
+export function EpisodeDetail({ row, number, seasons, editHref, backHref }: {
+  row: Episode | undefined; number: number | undefined; seasons: Season[]; editHref: string; backHref: string;
 }) {
+  const hasCover = !!coverPhoto(row?.photos);
   return <section className="archive-detail">
-    <div className="detail-toolbar">
+    <div className="episode-toolbar">
       <BackToArchive href={backHref} />
-      {row && <a className="detail-edit" href={editHref}>Edit episode</a>}
+      {row && <a className="episode-toolbar-action detail-edit" href={editHref}>Edit episode</a>}
     </div>
     {!row ? <h1>Episode not found.</h1> : <article className="detail-reading">
-      <header className="detail-intro">
-        <h1>{row.title}</h1>
-        {row.synopsis && <p className="detail-synopsis">{row.synopsis}</p>}
+      <header className="detail-hero" data-has-cover={hasCover || undefined}>
+        {hasCover && <div className="detail-cover"><Thumbnail row={row} /></div>}
+        <div className="detail-intro">
+          {number !== undefined && <p className="detail-number archive-kicker">Episode {String(number).padStart(2, '0')}</p>}
+          <h1>{row.title}</h1>
+          {row.synopsis && <p className="detail-synopsis">{row.synopsis}</p>}
+        </div>
+        <aside className="detail-facts" aria-label="Episode metadata">
+          <h2 className="archive-kicker">Episode details</h2>
+          <dl className="detail-meta">
+            <div><dt>Season</dt><dd>{seasonName(seasons, row)}</dd></div>
+            <div><dt>Period</dt><dd>{periodLabel(row)}</dd></div>
+            <div><dt>Rating</dt><dd><Rating rating={row.rating} /></dd></div>
+          </dl>
+        </aside>
       </header>
-      <aside className="detail-facts" aria-label="Episode metadata">
-        <h2 className="archive-kicker">Episode details</h2>
-        <dl className="detail-meta">
-          <div><dt>Season</dt><dd>{seasonName(seasons, row)}</dd></div>
-          <div><dt>Period</dt><dd>{periodLabel(row)}</dd></div>
-          <div><dt>Rating</dt><dd><Rating rating={row.rating} /></dd></div>
-        </dl>
-      </aside>
       {row.storyline && <section className="detail-story" aria-labelledby="story-heading">
         <h2 className="archive-kicker" id="story-heading">Storyline</h2>
         <div className="detail-storyline">{row.storyline}</div>

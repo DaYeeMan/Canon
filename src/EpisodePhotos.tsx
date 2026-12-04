@@ -27,8 +27,39 @@ export function PrivatePhoto({ path, alt, fallback = null }: { path: string; alt
 
 type PhotoEntry = { key: string; photo: Photo; source?: { href: string; title: string } };
 
+function usePhonePhotoGrid() {
+  const [phone, setPhone] = useState(false);
+  useEffect(() => {
+    const media = window.matchMedia?.('(max-width: 650px)');
+    if (!media) return;
+    const update = () => setPhone(media.matches);
+    update();
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
+  return phone;
+}
+
+function SeasonTileImage({ photo, fallback }: { photo: Photo; fallback: React.ReactNode }) {
+  const tile = useRef<HTMLSpanElement>(null);
+  const [nearViewport, setNearViewport] = useState(typeof IntersectionObserver === 'undefined');
+  useEffect(() => {
+    if (nearViewport || !tile.current) return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) setNearViewport(true);
+    }, { rootMargin: '160px' });
+    observer.observe(tile.current);
+    return () => observer.disconnect();
+  }, [nearViewport]);
+  const thumbnail = <PrivatePhoto path={photo.thumbnail_path} alt="" fallback={fallback} />;
+  return <span className="season-tile-image" ref={tile}>
+    {nearViewport ? <PrivatePhoto path={photo.display_path} alt="" fallback={thumbnail} /> : thumbnail}
+  </span>;
+}
+
 export function SeasonPhotos({ data, rows }: { data: JournalData; rows: Episode[] }) {
   const [selection, setSelection] = useState<string | null>();
+  const phone = usePhonePhotoGrid();
   const choices = seasonChoices(data.seasons, rows, data.currentSeasonId);
   const seasonId = choices.resolve(selection)?.id ?? null;
   const hasSeason = choices.named.length > 0 || choices.unassigned;
@@ -44,7 +75,7 @@ export function SeasonPhotos({ data, rows }: { data: JournalData; rows: Episode[
     </label> : <p>No seasons yet.</p>}
     {entries.length ? <p className="gallery-count">{entries.length} {entries.length === 1 ? 'photo' : 'photos'}</p> :
       <p>{hasSeason ? 'No photos in this season.' : 'Photos will appear here when you add them to an episode.'}</p>}
-    <PhotoCollection key={seasonId ?? ''} entries={entries} gallery label="Season photos" />
+    <PhotoCollection key={seasonId ?? ''} entries={entries} gallery label="Season photos" sharpTiles={phone} />
   </section>;
 }
 
@@ -62,7 +93,9 @@ export function EpisodePhotos({ photos, episodeHref, gallery, episodeTitle }: { 
   </section>;
 }
 
-function PhotoCollection({ entries, gallery, episodeTitle, label }: { entries: PhotoEntry[]; gallery: boolean; episodeTitle?: string; label?: string }) {
+function PhotoCollection({ entries, gallery, episodeTitle, label, sharpTiles }: {
+  entries: PhotoEntry[]; gallery: boolean; episodeTitle?: string; label?: string; sharpTiles?: boolean;
+}) {
   const [selected, setSelected] = useState<string | null>(null);
   const opener = useRef<HTMLButtonElement | null>(null);
   const index = entries.findIndex((entry) => entry.key === selected);
@@ -72,7 +105,8 @@ function PhotoCollection({ entries, gallery, episodeTitle, label }: { entries: P
         <button className="photo-tile" type="button" aria-label={`Open photo ${i + 1}${source ? ` from ${source.title}` : ''}`} onClick={(event) => {
           opener.current = event.currentTarget;
           setSelected(key);
-        }}><PrivatePhoto path={photo.thumbnail_path} alt="" fallback={<span aria-hidden="true">{i + 1}</span>} /></button>
+        }}>{sharpTiles ? <SeasonTileImage photo={photo} fallback={<span aria-hidden="true">{i + 1}</span>} /> :
+          <PrivatePhoto path={photo.thumbnail_path} alt="" fallback={<span aria-hidden="true">{i + 1}</span>} />}</button>
         {gallery && <span className="gallery-photo-number" aria-hidden="true">{String(i + 1).padStart(2, '0')}</span>}
         {source && <a className="gallery-source" href={source.href}>{source.title}</a>}
       </li>)}

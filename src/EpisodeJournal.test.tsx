@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import App from './App';
 import type { CanonAuth } from './auth';
@@ -82,6 +82,60 @@ beforeEach(() => {
   });
 });
 afterEach(cleanup);
+
+it('uses the selected private cover in the episode header and shows its live season number above the title', async () => {
+  const makePhoto = (id: string, position: number, is_cover: boolean): Photo => ({
+    id, position, is_cover, state: 'ready', thumbnail_path: `${id}/thumb`, display_path: `${id}/display`,
+  });
+  const download = vi.fn(async (path: string) => new Blob([path]));
+  const photos: PhotoStore = { download, upload: vi.fn(), remove: vi.fn(), change: vi.fn() };
+  const row = { ...original, season_id: 's', synopsis: 'A synthetic synopsis.', photos: [makePhoto('first-photo', 1, false), makePhoto('cover', 2, true)] };
+  const createURL = Object.getOwnPropertyDescriptor(URL, 'createObjectURL');
+  const revokeURL = Object.getOwnPropertyDescriptor(URL, 'revokeObjectURL');
+  Object.defineProperties(URL, { createObjectURL: { configurable: true, value: () => 'blob:cover' },
+    revokeObjectURL: { configurable: true, value: vi.fn() } });
+  try {
+    const app = setup('#/episode/first', [row,
+      { ...original, id: 'gone', season_id: 's', period_kind: 'day', period_start: '2025-01-01', period_end: '2025-01-01', trashed_at: '2026-01-01' },
+      { ...original, id: 'dated', title: 'An earlier episode', season_id: 's', period_kind: 'day', period_start: '2026-01-01', period_end: '2026-01-01' },
+      { ...original, id: 'elsewhere' },
+    ], undefined, null, photos);
+    const heading = await screen.findByRole('heading', { name: 'Original', level: 1 });
+    expect(heading.previousElementSibling?.textContent).toBe('Episode 02');
+    const cover = app.view.container.querySelector('.detail-cover');
+    await waitFor(() => expect(cover?.querySelector('img')?.getAttribute('src')).toBe('blob:cover'));
+    expect(download.mock.calls.map(([path]) => path).sort()).toEqual(['cover/thumb', 'cover/thumb', 'first-photo/thumb']);
+    expect(within(screen.getByRole('complementary', { name: 'Episode metadata' })).getByText('Small Hours')).toBeTruthy();
+    await app.go('#/episode/dated');
+    expect((await screen.findByRole('heading', { name: 'An earlier episode' })).previousElementSibling?.textContent).toBe('Episode 01');
+    expect(app.view.container.querySelector('.detail-cover')).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Photos' })).toBeNull();
+  } finally {
+    cleanup();
+    if (createURL) Object.defineProperty(URL, 'createObjectURL', createURL); else Reflect.deleteProperty(URL, 'createObjectURL');
+    if (revokeURL) Object.defineProperty(URL, 'revokeObjectURL', revokeURL); else Reflect.deleteProperty(URL, 'revokeObjectURL');
+  }
+});
+
+it('dismisses journal success notifications automatically, with a fresh duration for each notice', async () => {
+  setup('#/seasons', [], []);
+  await screen.findByRole('heading', { name: 'Manage seasons' });
+  vi.useFakeTimers();
+  try {
+    change('New season name', 'Synthetic season');
+    await act(async () => { fireEvent.click(button('Create season')); });
+    expect(screen.getByRole('status').textContent).toBe('Season created.');
+    await act(async () => vi.advanceTimersByTimeAsync(3000));
+    change('Season to manage', 'added');
+    change('Season name', 'New name');
+    await act(async () => { fireEvent.click(button('Rename season')); });
+    expect(screen.getByRole('status').textContent).toBe('Season renamed.');
+    await act(async () => vi.advanceTimersByTimeAsync(3999));
+    expect(screen.getByRole('status').textContent).toBe('Season renamed.');
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(screen.queryByText('Season renamed.')).toBeNull();
+  } finally { vi.useRealTimers(); }
+});
 
 it('saves title-only, reopens in a new mount, then trashes, restores and explicitly purges', async () => {
   const app = setup('#/new');
@@ -426,7 +480,7 @@ const archiveRow: Episode = { ...original, id: uuid(1), season_id: 's', title: '
   synopsis: 'A paper map.', storyline: 'First paragraph.\n\nSecond paragraph.' };
 const date = (period_start: string) => ({ period_kind: 'day' as const, period_start, period_end: period_start });
 
-it('persists only explicit current-season choices across mounts, including after backfilling and moving a rated episode', async () => {
+it('keeps the existing landing season while browsing, backfilling, and moving a rated episode', async () => {
   const app = setup('#/', [archiveRow], archiveSeasons, 't');
   await title('Making Maps');
   fireEvent.click(button('Small Hours'));
@@ -434,8 +488,7 @@ it('persists only explicit current-season choices across mounts, including after
   expect(app.store.setCurrentSeason).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('link', { name: 'Manage seasons' }));
   await title('Manage seasons');
-  fireEvent.click(button('Make current season'));
-  await screen.findByText('Current season saved.');
+  expect(screen.queryByRole('button', { name: /current season/i })).toBeNull();
   fireEvent.click(screen.getByRole('link', { name: 'Back to archive' }));
   await title('Small Hours');
   const link = `#/episode/${archiveRow.id}`;
@@ -457,11 +510,11 @@ it('persists only explicit current-season choices across mounts, including after
   await title('Small Hours');
   fireEvent.click(button('Making Maps'));
   expect(screen.getByRole('link', { name: archiveRow.title }).getAttribute('href')).toBe(link);
-  expect(app.store.setCurrentSeason).toHaveBeenCalledExactlyOnceWith('s');
+  expect(app.store.setCurrentSeason).not.toHaveBeenCalled();
   app.view.unmount();
   localStorage.clear();
   app.mount();
-  await title('Small Hours');
+  await title('Making Maps');
   await app.go(link);
   await title(archiveRow.title);
   expect(screen.getByText('A paper map.')).toBeTruthy();
@@ -645,6 +698,28 @@ it('refreshes after a selected season is deleted while the editor is open, witho
   expect(app.store.save).toHaveBeenLastCalledWith(expect.objectContaining({ season_id: null }), expect.objectContaining({ version: original.version }));
 });
 
+it('replaces Edit with Save in the shared toolbar and backs out to the episode without saving the draft', async () => {
+  const app = setup('#/episode/first', [original]);
+  await title('Original');
+  const edit = screen.getByRole('link', { name: 'Edit episode' });
+  const toolbar = edit.closest('.episode-toolbar');
+  expect(toolbar?.contains(screen.getByRole('link', { name: 'Back to archive' }))).toBe(true);
+  fireEvent.click(edit);
+  await screen.findByDisplayValue('Original');
+  const back = screen.getByRole('link', { name: 'Back to episode' });
+  const save = button('Save');
+  expect(save.closest('.episode-toolbar')).toBe(back.closest('.episode-toolbar'));
+  expect(save.closest('.episode-toolbar')).not.toBeNull();
+  expect(back.getAttribute('href')).toBe('#/episode/first');
+  change('Title', 'Unsaved edit');
+  fireEvent.click(back);
+  await title('Original');
+  expect(app.store.save).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('link', { name: 'Edit episode' }));
+  await screen.findByDisplayValue('Unsaved edit');
+  expect(screen.getByText('Draft recovered from this browser.')).toBeTruthy();
+});
+
 it('returns from episode detail to the browsed archive without changing the current season', async () => {
   const app = setup('#/', [archiveRow], archiveSeasons, 't');
   await title('Making Maps');
@@ -676,9 +751,22 @@ it('browses named seasons in a button strip without exposing settings controls o
   expect(manage.getAttribute('href')).toBe('#/seasons');
   fireEvent.click(manage);
   await title('Manage seasons');
-  fireEvent.click(button('Clear current season'));
-  await screen.findByText('Current season cleared.');
-  expect(app.store.setCurrentSeason).toHaveBeenCalledExactlyOnceWith(null);
+  expect(screen.queryByText(/current season/i)).toBeNull();
+  expect(app.store.setCurrentSeason).not.toHaveBeenCalled();
+});
+
+it('can delete an empty previously pinned season directly below its rename form', async () => {
+  const app = setup('#/seasons', [], archiveSeasons, 't');
+  await title('Manage seasons');
+  change('Season to manage', 't');
+  const rename = button('Rename season');
+  const remove = button('Delete empty season');
+  expect(rename.compareDocumentPosition(remove) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  fireEvent.click(remove);
+  fireEvent.click(button('Confirm season deletion'));
+  await screen.findByText('Season deleted.');
+  expect(app.store.deleteSeason).toHaveBeenCalledExactlyOnceWith('t');
+  expect(app.store.setCurrentSeason).not.toHaveBeenCalled();
 });
 
 it('omits the visible chart legend while retaining spoken scores and selectable unrated slots', async () => {
@@ -1168,6 +1256,17 @@ it('browses ready private photos by season and opens the existing viewer across 
   await app.go('#/episode/early/photos');
   await title('Photo gallery');
   expect(screen.getAllByRole('button', { name: /Open photo/ })).toHaveLength(2);
+});
+
+it('uses the higher-resolution private variant for visible mobile Photos tiles', async () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+  try {
+    const download = vi.fn<PhotoStore['download']>(async () => { throw Error('Denied'); });
+    const photo: Photo = { id: 'cover', position: 1, state: 'ready', is_cover: true, thumbnail_path: 'small.webp', display_path: 'large.webp' };
+    setup('#/photos', [{ ...archiveRow, photos: [photo] }], archiveSeasons, 's', { download, upload: vi.fn(), remove: vi.fn(), change: vi.fn() });
+    await title('Photos');
+    await waitFor(() => expect(download.mock.calls.map(([path]) => path)).toContain('large.webp'));
+  } finally { vi.unstubAllGlobals(); }
 });
 
 it('defaults to the first valid season, offers no empty Unassigned, and handles no seasons', async () => {

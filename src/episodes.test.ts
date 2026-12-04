@@ -85,6 +85,26 @@ it('reads settings and archives as the signed-in owner, and scopes explicit seas
   expect(writes).toEqual(['POST canon_seasons', 'PATCH canon_seasons', 'POST canon_journal_settings', 'DELETE canon_seasons', 'POST canon_journal_settings']);
 });
 
+it('releases only a matching legacy landing season when the settings foreign key blocks its deletion', async () => {
+  const calls: string[] = [];
+  let blocked = true;
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    const url = new URL(String(input));
+    expect(url.searchParams.get('owner_id')).toBe(`eq.${owner}`);
+    calls.push(`${init?.method} ${url.pathname.split('/').at(-1)}`);
+    if (init?.method === 'DELETE') return blocked ? Response.json({ code: '23503',
+      message: 'foreign key constraint "canon_journal_settings_current_season_id_owner_id_fkey"' }, { status: 409 }) : Response.json([{ id }]);
+    expect(init?.method).toBe('PATCH');
+    expect(url.searchParams.get('current_season_id')).toBe(`eq.${id}`);
+    expect(JSON.parse(String(init?.body))).toEqual({ current_season_id: null });
+    blocked = false;
+    return new Response(null, { status: 204 });
+  };
+  const client = createClient('https://canon-test.example.invalid', 'sb_publishable_synthetic', { accessToken: async () => 'synthetic', global: { fetch } });
+  await expect(createEpisodeStore(client, owner).deleteSeason(id)).resolves.toBe(true);
+  expect(calls).toEqual(['DELETE canon_seasons', 'PATCH canon_journal_settings', 'DELETE canon_seasons']);
+});
+
 it('saves rating changes or clears via the same guarded episode update, not settings', async () => {
   let rating: number | null = 7.5;
   const fetch: typeof globalThis.fetch = async (input, init) => {

@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { BackupError } from './backup';
 import { BackToArchive } from './BackToArchive';
+import { JournalNotice, type Notice } from './JournalNotice';
 
 export function BackupView({ backup }: { backup: (signal: AbortSignal) => Promise<Uint8Array<ArrayBuffer>> }) {
   const active = useRef<AbortController | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState<Notice | null>(null);
   useEffect(() => () => { active.current?.abort(); }, []);
 
   async function download() {
@@ -15,7 +16,7 @@ export function BackupView({ backup }: { backup: (signal: AbortSignal) => Promis
     active.current = task;
     setBusy(true);
     setError('');
-    setNotice('');
+    setNotice(null);
     try {
       const zip = await backup(task.signal);
       if (task.signal.aborted) return;
@@ -26,7 +27,7 @@ export function BackupView({ backup }: { backup: (signal: AbortSignal) => Promis
       document.body.append(link);
       try { link.click(); }
       finally { link.remove(); setTimeout(() => URL.revokeObjectURL(url), 30_000); }
-      setNotice('Backup sent to your browser for download.');
+      setNotice({ message: 'Backup sent to your browser for download.' });
     } catch (problem) {
       if (!task.signal.aborted) setError(problem instanceof BackupError ? problem.message : 'Could not create the backup. No ZIP was downloaded. Try again.');
     } finally {
@@ -43,6 +44,6 @@ export function BackupView({ backup }: { backup: (signal: AbortSignal) => Promis
     <button type="button" disabled={busy} onClick={() => void download()}>Download backup ZIP</button>
     {busy && <p role="status">Preparing backup…</p>}
     {error && <p role="alert">{error}</p>}
-    {notice && <p role="status">{notice}</p>}
+    <JournalNotice notice={notice} onExpire={setNotice} />
   </section>;
 }
