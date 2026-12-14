@@ -1,6 +1,6 @@
 # Canon
 
-A private, single-owner journal organized as seasons and episodes. Supabase policies protect journal records and photos; the sign-in screen is not a substitute for those policies. Static bundles include only a fictional demo fixture and must not contain private data.
+Private journal app
 
 ## Local checks
 
